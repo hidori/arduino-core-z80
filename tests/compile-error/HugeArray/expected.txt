@@ -1,0 +1,2 @@
+Global variables use 80000 bytes
+data section exceeds available space in board

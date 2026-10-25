@@ -1,0 +1,4 @@
+[tools]
+arduino-cli = "1.6.0"
+gh = "2.103.2"
+make = "4.4.1"

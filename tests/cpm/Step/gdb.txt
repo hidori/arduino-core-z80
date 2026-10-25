@@ -1,0 +1,39 @@
+tbreak inline.h:28
+continue
+bt
+tbreak inline.h:20
+continue
+info args
+info locals
+up
+info locals
+tbreak inline.h:36
+continue
+finish
+tbreak marked
+continue
+tbreak atomic_flag_clear
+continue
+finish
+finish
+print marks
+print unsure
+print port
+print kept_bits
+print halves
+print nodes[1]
+print &bytes[1]
+print &grid[1]
+print (void *)&wide_result
+print &fields::table[1]
+print &title
+print &names
+info symbol &fields::table
+info variables ^wide_result$
+print (uint8_t)300
+print sizeof(uint32_t)
+print grid
+ptype marks
+ptype unsure
+whatis port
+detach

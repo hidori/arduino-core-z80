@@ -1,0 +1,80 @@
+init 1
+initVariant 2
+byte 0
+word 0
+boolean 1
+bool 0
+uint8_t 200
+int32_t -100000
+HIGH 1
+LOW 0
+LSBFIRST 0
+MSBFIRST 1
+B101 5
+B00000101 5
+B11111111 255
+min 3
+max 4
+abs 7
+constrain low 5
+constrain in 3
+constrain high 2
+round 3
+round up 4
+round negative -4
+sq 9
+PI 31415
+HALF_PI 15707
+TWO_PI 62831
+EULER 27182
+radians 31415
+degrees 180
+map 50
+map reverse 80
+map negative -50
+map offset 200
+lowByte 52
+highByte 18
+word 2 4660
+word 1 7
+bit 1048576
+bitRead 1 1
+bitRead 0 0
+bitSet 4661
+bitClear 4657
+bitToggle 561
+bitWrite 1 569
+bitWrite 0 57
+random outside 0
+random seen 1023
+random 0 0
+random empty 7
+random differs 1
+randomSeed 1
+randomSeed 0 1
+another seed 1
+-32768 ffff 1010 65535 -2147483648 fffffffe 1z141z3 []
+strlen 6
+isAlpha 1
+isDigit 1
+isAlphaNumeric 1
+isHexadecimalDigit 1
+isSpace 1
+isWhitespace 1
+isUpperCase 1
+isLowerCase 1
+isPunct 1
+isControl 1
+isGraph 1
+isPrintable 1
+isAscii 1
+toAscii 65
+Qq
+noInterrupts 0
+interrupts 1
+F_CPU 7372800
+clockCyclesPerMicrosecond 7
+microsecondsToClockCycles 70
+clockCyclesToMicroseconds 10
+
+A>

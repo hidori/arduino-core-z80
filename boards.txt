@@ -1,0 +1,43 @@
+# Arduino Core for Z80 PCs - ボード定義
+
+menu.mamedebug=MAME debugger
+
+##############################################################
+# Generic CP/M（CP/M 2.2 互換、Z80）
+#
+# .COM 形式（0100h にロードされ、0100h から実行される）を出力する。
+
+cpm.name=Generic CP/M
+
+cpm.build.mcu=z80
+# MAME で動かす RC2014 Pro の CPU クロック。違うクロックの機種では、boards.local.txt で変える（README.md の「設定」）。
+cpm.build.f_cpu=7372800L
+cpm.build.board=CPM
+cpm.build.core=arduino
+cpm.build.variant=cpm
+cpm.build.crt0=crt0.s
+# コードは 0100h から置く（先頭は crt0）。--data-loc 0 で、RAM 領域をコードの後ろに続けて置く。
+cpm.build.ldflags=--code-loc 0x0100 --data-loc 0
+cpm.build.output_format=com
+cpm.build.output_ext=com
+# .COM の最大サイズ。MAME で動かす CP/M 2.2（CCP が D000h）が読み込める大きさ
+# （これより大きいと、CCP が「Bad load」を表示して実行しない）。
+cpm.upload.maximum_size=52864
+# プログラム・変数・スタックに使えるメモリーの大きさ（0100h から、MAME で動かす CP/M 2.2 の BDOS の入り口 D806h の前まで）
+cpm.upload.maximum_data_size=55046
+
+# 書き込み：MAME（RC2014 Pro ＋ RC2014 公式の CP/M 2.2）で実行する（platform.txt の tools.mame）。
+# upload.protocol を指定すると、ポートや書き込み装置を選ばなくても書き込みができる。
+cpm.upload.tool.default=mame
+cpm.upload.protocol=mame
+# ポートを選んでいないと、Arduino IDE 2.3.11 は、書き込みに成功しても「Could not detect the port after the upload」という
+# エラーを表示する。これを指定すると、Arduino CLI がポートの情報を IDE に返し、エラーにならない（MAME が終わってから、
+# 書き込みの完了までに 5 秒かかる）。
+cpm.upload.wait_for_upload_port=true
+
+cpm.menu.mamedebug.none=None
+cpm.menu.mamedebug.none.upload.mame_flags=
+cpm.menu.mamedebug.builtin=MAME built-in debugger
+cpm.menu.mamedebug.builtin.upload.mame_flags=-debug
+cpm.menu.mamedebug.gdbstub=gdbstub (port 23946)
+cpm.menu.mamedebug.gdbstub.upload.mame_flags=-debug -debugger gdbstub -debugger_port 23946

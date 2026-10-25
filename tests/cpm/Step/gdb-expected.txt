@@ -1,0 +1,41 @@
+^Temporary breakpoint 2\.\d+, halved_down \(\) at .*[/\\]inline\.h:18$
+^18\s+halves\+\+;$
+^#1  halved_twice \(\) at .*[/\\]inline\.h:28$
+^#2  borrowed_twice \(\) at .*[/\\]Step\.ino:\d+$
+^#3 .* in setup \(\) at .*[/\\]Step\.ino:\d+$
+^Temporary breakpoint 3\.\d+, halved_down \(\) at .*[/\\]inline\.h:20$
+^y = 4$
+^#1  halved_twice \(\) at .*[/\\]inline\.h:28$
+^z = <optimized out>$
+^Temporary breakpoint 4, kept_whole \(\) at .*[/\\]inline\.h:36$
+^0x[0-9a-f]+ in borrowed_twice \(\) at .*[/\\]Step\.ino:\d+$
+^Temporary breakpoint 5, marked \(\) at .*[/\\]Step\.ino:\d+$
+^Temporary breakpoint 6, atomic_flag_clear \(\) at .*[/\\]include[/\\]stdatomic\.h:\d+$
+^marked \(\) at .*[/\\]Step\.ino:\d+$
+^setup \(\) at .*[/\\]Step\.ino:\d+$
+^\$1 = \{seen = true, unseen = false, kind = 5\}$
+^\$2 = \{on = true\}$
+^\$3 = <optimized out>$
+^\$4 = \{f = false, g = 5, h = 904\}$
+^\$5 = 28 '\\034'$
+^\$6 = \{kind = 1 '\\001', u = \{whole = 70003, part = "s\\021\\001"\}, at = \{\{x = 1, y = 1\}, \{x = 921, y = 4\}\}\}$
+^\$7 = \(unsigned char \*\) 0x[0-9a-f]+ <bytes\+1> "\\001\\002\\003"$
+^\$8 = \(int \(\*\)\[3\]\) 0x[0-9a-f]+ <grid\+6>$
+^\$9 = \(void \*\) 0x[0-9a-f]+ <wide_result>$
+^\$10 = \(int \*\) 0x[0-9a-f]+ <fields::table\+2>$
+^\$11 = \(unsigned char \(\*\)\[5\]\) 0x[0-9a-f]+ <title>$
+^\$12 = \(unsigned char \*\(\*\)\[3\]\) 0x[0-9a-f]+ <names>$
+^fields::table in section \.bss$
+^File .*[/\\]Step\.ino:$
+^\tlong wide_result;$
+^\$13 = 44 ','$
+^\$14 = 4$
+^\$15 = \{\{0, 1, 2\}, \{3, 4, 5\}\}$
+^type = struct .*\{$
+^    _Bool seen : 1;$
+^    _Bool unseen : 1;$
+^    unsigned int kind : 3;$
+^type = struct .*\{$
+^    _Bool on : 1;$
+^\}$
+^type = unsigned char$

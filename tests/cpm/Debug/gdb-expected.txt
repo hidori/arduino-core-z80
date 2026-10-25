@@ -1,0 +1,9 @@
+Breakpoint 2, setup \(\) at .*Debug\.ino:19
+\$1 = \{x = 3, y = 4\}
+^    int x;
+pc +0x[0-9a-f]+ +0x[0-9a-f]+ <setup>
+Breakpoint 3, add \(\) at .*Debug\.ino:13
+^#1 .* in setup \(\) at .*Debug\.ino:19
+^#2 .* in main \(\) at .*main\.c:14
+Debug\.ino:21
+\$2 = 7
