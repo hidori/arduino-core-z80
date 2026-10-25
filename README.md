@@ -1,0 +1,422 @@
+# Arduino Core for Z80 PCs
+
+Arduino IDE / Arduino CLI を使用して、Z80 搭載レトロ PC 向けの
+アプリケーションを C 言語および Z80 アセンブリ言語で開発するための
+Arduino Core。
+
+## 概要
+
+Arduino の API や C++ ライブラリとの完全互換は目指さず、
+Z80 の低レベル操作と、機種ごとのシステムの機能
+（CP/M の BDOS や BASIC ROM など）をそのまま使うための API を提供する。
+
+主な特徴：
+
+- Arduino IDE 2.x / Arduino CLI に対応
+- SDCC による C 言語開発
+- Z80 アセンブリ言語との混在開発
+- Arduino 風の `setup()` / `loop()` に対応
+- ユーザー定義の `main()` にも対応
+- メモリ・I/O ポートの直接操作
+- レジスタを指定した ROM ルーチンの呼び出し
+- 機種ごとのシステムの機能を呼ぶヘッダー（Generic CP/M では `bdos.h`）
+- 機種別 Variant によるハードウェア対応
+
+## 開発状況
+
+**Status: Early Development**
+
+### 実装状況（Generic CP/M）
+
+- 実装済み
+  - Arduino CLI / IDE で、`setup()` / `loop()` のスケッチを .COM ファイルにビルド
+  - MAME 上の CP/M で実行
+  - MAME 上のプログラムを GDB で C のソース行単位でデバッグ（IDE の「デバッグを開始」にも対応）
+  - CP/M の BDOS を呼ぶ `bdos.h`（コンソール入出力など）
+- 未実装
+  - `z80.h` の API
+  - 時間管理
+
+### 動作確認の状況
+
+| | Linux | Windows | macOS（Apple Silicon） |
+|---|---|---|---|
+| ボードマネージャの URL からのインストールと、Core の更新 | 確認済み | 確認済み | 確認済み |
+| ビルド（.COM の出力） | 確認済み | 確認済み | 確認済み |
+| MAME での実行 | 確認済み | 確認済み | 確認済み |
+| GDB でのデバッグ | 確認済み | 確認済み | 確認済み |
+| 確認した環境 | Ubuntu 22.04 / 24.04 | Windows Server 2025 | macOS 15 |
+
+- Arduino CLI 1.6.0 を使い、GitHub Actions で確認した（SDCC 4.6.0、MAME 0.289、GDB 18.1）。デバッグは、「デバッグを開始」と同じ引数で MAME と GDB を起動して確認した。
+- Arduino IDE の画面操作は、Windows の Arduino IDE 2.3.11 でのビルドと「書き込み」だけを確認した（Core を手動でコピーした場合）。
+
+## 対応機種
+
+| 機種 | FQBN | 状態 |
+|---|---|---|
+| Generic CP/M | `Z80Core:z80:cpm` | 初期開発対象 |
+| NEC PC-8001 | － | 将来対応候補 |
+| NEC PC-8801 | － | 将来対応候補 |
+
+## 使用方法
+
+### 1. Core をインストールする
+
+1. Arduino IDE の「ファイル → 基本設定」の「追加のボードマネージャの URL」に、次の URL を追加する。
+
+   ```
+   https://github.com/hidori/arduino-core-z80/releases/download/boards-manager/package_z80core_index.json
+   ```
+
+2. 「ツール → ボード → ボードマネージャ」で「Z80 Core」を検索し、インストールする。
+
+Arduino CLI の場合：
+
+```sh
+arduino-cli config add board_manager.additional_urls https://github.com/hidori/arduino-core-z80/releases/download/boards-manager/package_z80core_index.json
+arduino-cli core update-index
+arduino-cli core install Z80Core:z80
+```
+
+SDCC、MAME、GDB、Python 3 も一緒にインストールされる（Linux の Python 3 だけは、OS のものを使う）。
+インストールできるのは、Windows（x86_64）、macOS（Apple Silicon、13.3 以降）、Linux（x86_64）である。
+
+### 2. ROM の取得
+
+MAME での実行に使う次の 2 つは、最初のビルドのときに自動で取得する（インターネット接続が必要）。
+
+| 取得するもの | 用途 |
+|---|---|
+| RC2014 Pro の ROM（`24886009.bin`） | MAME での実行 |
+| CP/M 2.2 のシステムトラック（`cpm22-systrack.bin`） | MAME での実行（CF カードのイメージの作成） |
+
+置き場所は次のとおり。Core を更新しても残る。
+
+| OS | ROM フォルダ |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Z80Core\roms` |
+| macOS | `~/Library/Application Support/Z80Core/roms` |
+| Linux | `~/.local/share/Z80Core/roms`（`XDG_DATA_HOME` があれば、その下の `Z80Core/roms`） |
+
+どちらも RC2014 の公式リポジトリ（[RC2014Z80/RC2014](https://github.com/RC2014Z80/RC2014)）から取得する。
+システムトラックは、公式の CP/M 2.2 の CF イメージ（`CPM/SIO2/CPM Inc Transient Apps SIO2.img.zip`）の先頭 1 トラック（CP/M 2.2 と Grant Searle 氏の CBIOS）である。
+ライセンスが明確でない（CBIOS は非商用に限る）ため、このリポジトリにも、配布する Core にも入れていない。
+
+### 3. ボードを選んでビルドする
+
+1. 「ツール → ボード → Z80 Core」から「Generic CP/M」を選ぶ。
+2. 「スケッチ → コンパイル済みバイナリをエクスポート」を実行する。
+3. スケッチフォルダの `build/Z80Core.z80.cpm/<スケッチ名>.ino.com` に .COM ファイルができる。
+
+Arduino CLI の場合（実行場所はどこでもよい。`<スケッチのフォルダ>` は `.ino` ファイルがあるフォルダ）：
+
+```sh
+arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォルダ>
+```
+
+### 4. MAME で実行する
+
+Arduino IDE で「スケッチ → 書き込み」を実行すると、MAME が起動する（ポートの選択は不要）。
+Arduino CLI の場合（実行場所はどこでもよい）：
+
+```sh
+arduino-cli upload -b Z80Core:z80:cpm <スケッチのフォルダ>
+```
+
+MAME の自動入力で、ROM のモニタから CF カードの CP/M 2.2 が起動し、プログラムが実行される。
+.COM ファイルは A: ドライブに、ファイル名の先頭 8 文字を大文字にした名前で入っている。
+
+```
+A>HELLOWOR
+HELLO, CP/M!
+```
+
+「ツール → MAME デバッガ」で、MAME の起動方法を選べる。
+
+| 選択肢 | 内容 |
+|---|---|
+| なし | 通常どおり起動する |
+| MAME 内蔵デバッガ | MAME のデバッガ画面付きで起動する（`-debug`） |
+| gdbstub（ポート 23946） | GDB の接続を待ってから動き出す（「5. GDB でデバッグする」の「コマンドラインでデバッグする」を参照） |
+
+「書き込み」を使わずに .COM ファイルを実行するときは、Core の `tools/run-cpm.sh`
+（Windows では `tools\run-cpm.bat`）に .COM ファイルを渡す。
+
+- .COM ファイルより後の引数は、MAME にそのまま渡す。
+- .COM ファイルより前に `--mame=<コマンド>`、`--rom-dir=<ROM フォルダ>`、`--python=<コマンド>` を書くと、MAME のコマンド、ROM フォルダ、Python を指定できる（環境変数より優先する）。
+
+### 5. GDB でデバッグする
+
+MAME の gdbstub に GDB を接続して、C のソース行単位でデバッグする
+（ブレークポイント、ステップ実行、バックトレース、変数・レジスタ・メモリの表示）。
+SDCC は Z80 の ELF を出力できないため、ビルド時に SDCC のデバッグ情報から
+GDB 用の ELF（`<スケッチ名>.ino.elf`）を作る（Python 3 が必要。標準ライブラリだけを使う）。
+
+#### GDB
+
+Core と一緒にインストールされた GDB を使う。
+Python などは必要としない。
+別の GDB を使うときは、「[設定](#設定)」の方法で指定する。
+GDB 15.1 にはバックトレースで内部エラーになる不具合があるため、18.1 以降を使う。
+
+#### Arduino IDE でデバッグする
+
+1. 「スケッチ → 検証・コンパイル」を実行する。ソースを直したときも、もう一度実行する（「デバッグを開始」はビルドしない）。
+2. ブレークポイントを置く。
+3. 「デバッグを開始」を実行する。MAME が起動し、プログラムが実行されて、置いたブレークポイントで止まる（置かなければ止まらない）。
+4. 「デバッグを停止」を実行すると、MAME も終了する。
+
+「書き込み」と「ツール → MAME デバッガ」の設定は使わない。
+
+#### コマンドラインでデバッグする
+
+ビルドフォルダの `.gdb` ファイル（MAME に接続するための設定）を読み込んで GDB を起動し、
+`mame` コマンドで接続する。
+
+```sh
+z80-unknown-elf-gdb -x <ビルドフォルダ>/<スケッチ名>.ino.gdb <ビルドフォルダ>/<スケッチ名>.ino.elf
+(gdb) mame
+(gdb) break setup
+(gdb) continue
+```
+
+#### ビルドで出力するファイル
+
+ほかのデバッガやツールで使えるよう、SDCC が出力できる情報はすべてビルドフォルダに残す。
+「コンパイル済みバイナリをエクスポート」では、ビルドフォルダ直下の `<スケッチ名>.ino.*` がスケッチフォルダにコピーされる。
+
+| ファイル | 内容 |
+|---|---|
+| `<スケッチ名>.ino.com` | 実行形式（CP/M の .COM） |
+| `<スケッチ名>.ino.ihx` / `.hex` | Intel HEX |
+| `<スケッチ名>.ino.map` / `.noi` | リンクマップ、シンボルとアドレスの一覧 |
+| `<スケッチ名>.ino.cdb` | SDCC のデバッグ情報（C のソース行・関数・変数の型とアドレス） |
+| `<スケッチ名>.ino.elf` | GDB 用の ELF（`.cdb` などから変換したもの） |
+| `<スケッチ名>.ino.gdb` | MAME の gdbstub に接続するための GDB の設定 |
+| サブフォルダの `.rst` / `.lst` / `.adb` / `.asm` | アドレスを確定させたリスト（スケッチと crt0 の分）、ソースごとのリスト・デバッグ情報・アセンブリ |
+
+#### 制限
+
+- MAME 0.289 以前の gdbstub は、レジスタの定義が GDB の期待と合わない。`.gdb` ファイルが、接続の直後に定義を差し替える。
+- 接続の直後は、ROM のモニタが 0000h〜7FFFh で動いている。`.gdb` ファイルは、CP/M の CCP（D000h）に来るまで実行してから止まる。そのため、CP/M の起動後に接続し直した場合は、プログラムが終わって CCP に戻るまで止まらない。
+- レジスタに割り当てられた変数は、そのレジスタが別の用途に使われている間は、正しい値を表示しない。
+- 引数とローカル変数を区別しない（SDCC のデバッグ情報に区別がないため）。
+
+## サンプル
+
+サンプルスケッチは、Core 同梱ライブラリの `examples/` にある。
+Arduino IDE では、Z80 Core のボードを選んでいるときに「ファイル → スケッチ例」から開ける。
+
+| スケッチ | 内容 |
+|---|---|
+| [`BDOS/HelloWorld`](z80/libraries/BDOS/examples/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
+
+```c
+#include <bdos.h>
+
+void setup(void)
+{
+    c_writestr("HELLO, CP/M!\r\n$");
+    p_termcpm();
+}
+
+void loop(void)
+{
+}
+```
+
+## ライブラリ
+
+### BDOS（bdos.h、Generic CP/M）
+
+CP/M 2.2 の BDOS を呼ぶ関数。関数名は BDOS の機能の略称を小文字にしたもの。
+詳しくは [`z80/libraries/BDOS/src/bdos.h`](z80/libraries/BDOS/src/bdos.h) のコメントを参照。
+Core に同梱しているので、インストールは不要（`#include <bdos.h>` で使える）。
+スケッチで使わない関数は .COM に含まれない。
+
+| 関数 | BDOS 機能 | 内容 |
+|---|---|---|
+| `unsigned int bdos(unsigned char func, unsigned int de)` | 任意 | 機能 func を DE = de で呼び、HL を返す |
+| `void p_termcpm(void)` | 0 | プログラムを終了して CP/M に戻る |
+| `char c_read(void)` | 1 | コンソールから 1 文字入力（エコーあり） |
+| `void c_write(char c)` | 2 | コンソールに 1 文字出力 |
+| `char c_rawio(unsigned char e)` | 6 | 直接入出力（e = 0xFF で入力。入力がなければ 0） |
+| `void c_writestr(const char *s)` | 9 | `$` で終わる文字列を出力 |
+| `void c_readstr(unsigned char *buf)` | 10 | 1 行入力（buf[0] に最大文字数、buf[1] に入力文字数） |
+| `unsigned char c_stat(void)` | 11 | 入力があれば 0 以外 |
+| `unsigned int s_bdosver(void)` | 12 | バージョン番号（CP/M 2.2 は 0x0022） |
+
+`main()` や `loop()` から戻らずに CP/M に戻るときは `p_termcpm()` を呼ぶ。
+コマンド行の引数（0080h 以降）は、`z80.h`（未実装）の `peek` で読む想定。
+それまではポインタで直接読む（例：`*(unsigned char *)0x80` が文字数、0081h 以降が文字列）。
+
+## 設定
+
+ボードマネージャでインストールした場合、設定は不要。
+別のツールやフォルダを使うときは、環境変数か、Core のフォルダの `platform.local.txt` で指定する。
+
+- ボードマネージャで Core を更新すると、`platform.local.txt` は Core の古いフォルダごと削除される。更新後も残したい設定は、環境変数で指定する。
+- どれも Z80 Core 独自の設定で、MAME などのツールの設定や環境変数ではない（MAME の `mame.ini` の `rompath` は使わない）。
+- 両方を指定した場合は、platform.local.txt を優先する。
+- make では、環境変数をリポジトリの `.env` にも書ける（`.env.example` を参照）。
+
+| 指定するもの | platform.local.txt | 環境変数 | 指定しない場合 | 使う場面 |
+|---|---|---|---|---|
+| SDCC のフォルダ（末尾の区切り文字が必要） | `compiler.path` | － | 一緒にインストールされた SDCC、なければ PATH から探す | ビルド |
+| MAME のコマンド | `tools.mame.mame` | `Z80CORE_MAME` | 一緒にインストールされた MAME、なければ PATH の `mame`（Linux / macOS では、なければ `/usr/games/mame`） | MAME での実行、テスト |
+| MAME の ROM フォルダ | `tools.mame.rom_dir` | `Z80CORE_ROM_DIR` | 「2. ROM の取得」の場所 | MAME での実行、テスト、ROM の取得 |
+| Python 3 のコマンド | `tools.mame.python` | `Z80CORE_PYTHON` | 一緒にインストールされた Python 3、なければ Linux / macOS では `python3`、Windows では `python`、なければ `py -3` | MAME での実行、GDB 用の ELF の作成 |
+| GDB（IDE のデバッグ） | `debug.cortex-debug.custom.gdbPath` | － | 一緒にインストールされた GDB、なければ Core の `tools/gdb/bin/z80-unknown-elf-gdb` | IDE でのデバッグ |
+| GDB（テスト） | － | `Z80CORE_GDB` | `z80/tools/gdb` の GDB、なければ PATH の `z80-unknown-elf-gdb`、`gdb-multiarch` | テスト |
+| `make deploy`（WSL から Windows 側のスケッチブックへ Core をコピー）の配置先（WSL のパス） | － | `Z80CORE_SKETCHBOOK_DIR` | Arduino IDE の設定から自動検出 | `make deploy` |
+
+ROM フォルダには、MAME の既定のレイアウト（`<ROM フォルダ>/rc2014pro/24886009.bin`）で ROM を置く。CP/M 2.2 のシステムトラックも同じ場所（`<ROM フォルダ>/rc2014pro/cpm22-systrack.bin`）に置く。
+
+### Linux / macOS
+
+platform.local.txt の例：
+
+```
+compiler.path=/opt/sdcc/bin/
+tools.mame.mame=/opt/mame/mame
+tools.mame.rom_dir=/opt/mame/roms
+tools.mame.python=/usr/local/bin/python3
+debug.cortex-debug.custom.gdbPath=/opt/gdb/bin/z80-unknown-elf-gdb
+```
+
+### Windows
+
+platform.local.txt の例：
+
+```
+compiler.path=C:/Program Files/SDCC/bin/
+tools.mame.mame=C:/MAME/mame.exe
+tools.mame.rom_dir=C:/MAME/roms
+tools.mame.python=C:/Python313/python.exe
+debug.cortex-debug.custom.gdbPath=C:/gdb/bin/z80-unknown-elf-gdb.exe
+```
+
+## リポジトリの Core を使う
+
+Core を開発するときは、リポジトリの `z80/` を Arduino IDE のスケッチブックフォルダへコピーして使う。
+コマンドは、リポジトリのルート（`Makefile` や `README.md` があるフォルダ）で実行する。
+
+SDCC、MAME、Python 3 をインストールし、PATH に追加しておく。PATH に追加しない場合は、「[設定](#設定)」の方法で場所を指定する。
+GDB は、最初のビルドのときに Core の `tools/gdb` に取得する。
+
+### Linux / macOS
+
+スケッチブックフォルダが `~/Arduino` の場合の例：
+
+```sh
+make tools
+mkdir -p ~/Arduino/hardware/Z80Core/z80
+cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
+```
+
+### Windows
+
+スケッチブックフォルダが `%USERPROFILE%\Documents\Arduino` の場合の例：
+
+```bat
+z80\tools\fetch-rc2014.bat
+z80\tools\fetch-gdb.bat
+xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
+```
+
+## テスト
+
+`tests/cpm/` のスケッチを Arduino CLI でビルドし、MAME で実行して、シリアルコンソールの出力を確かめる。
+
+- Core 同梱ライブラリのサンプル（`z80/libraries/*/examples/`）がビルドできることも確かめる。
+- Z80 対応の GDB があれば、`tests/cpm/Debug` で GDB でのデバッグも確かめる。
+- Arduino CLI と、「[リポジトリの Core を使う](#リポジトリの-core-を使う)」のツールを使う。ROM と GDB は `make tools`（Windows では同じ節のコマンド）で取得しておく。
+
+### Linux / macOS
+
+make で実行する。
+
+```sh
+make test
+```
+
+### Windows
+
+スクリプトで実行する（make は使わない）。
+
+```bat
+python scripts\test-cpm.py
+```
+
+## 構成
+
+Arduino CLI の Platform Specification に従って Arduino Core を構成する。
+ベンダー名は `Z80Core`、アーキテクチャ名は `z80`（FQBN は `Z80Core:z80:<ボード名>`）。
+リポジトリでは `z80/` 以下に Core 一式を置く。
+
+```
+Z80Core/z80/
+├── platform.txt        ビルド・書き込み・デバッグのレシピ定義
+├── boards.txt          ボード定義
+├── cores/z80/          Core（Arduino.h、デフォルト main()）
+├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ）
+├── libraries/          同梱ライブラリ（BDOS：CP/M の BDOS を呼ぶ bdos.h とサンプル）
+└── tools/              SDCC のラッパー、ELF の変換ツール、MAME の起動・ROM と GDB の取得スクリプト（gdb/ に GDB を置く）
+```
+
+| 要素 | 内容 |
+|---|---|
+| `platform.txt` | SDCC によるコンパイル・アセンブル・アーカイブ・リンク、プリプロセス、実行形式変換、サイズ表示、書き込み（MAME の起動）、デバッグのレシピ |
+| `boards.txt` | ボード名、Core / Variant の指定、ロードアドレス等のビルドパラメータ、最大サイズ、MAME デバッガのメニュー |
+| `cores/z80/` | `Arduino.h`（スケッチに自動インクルードされる）、デフォルト `main()` |
+| `variants/<機種>/` | スタートアップコード（今後、時間管理の機種依存部分、メモリマップ定義） |
+| `libraries/` | 機種のシステムの機能を呼ぶライブラリ（Generic CP/M では `BDOS`）とそのサンプル |
+| `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1`）、ROM と GDB の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`、`fetch-gdb.sh` / `fetch-gdb.bat`）、取得した GDB（`gdb/`） |
+
+今後追加する予定のもの。
+
+- `cores/z80/` の `z80.h`
+
+Arduino CLI はスケッチを C++ として扱う前提で設計されているため、
+`.ino` の C 言語としてのコンパイルやオブジェクト形式の違いなど、
+SDCC との差異を `platform.txt` とツールで吸収している。
+
+使うツール。
+
+| 用途 | ツール |
+|---|---|
+| IDE | Arduino IDE 2.x |
+| ビルド | Arduino CLI |
+| C コンパイラ | SDCC |
+| アセンブラ | sdasz80 |
+| アーカイバ | sdar |
+| リンカ | SDCC / sdldz80 |
+| エミュレータ | MAME（RC2014 Pro ＋ RC2014 公式の CP/M 2.2） |
+| デバッガ | GDB（Z80 対応） |
+
+## 参考資料
+
+- [Arduino CLI Platform Specification](https://docs.arduino.cc/arduino-cli/platform-specification/)
+- [Arduino CLI Sketch Build Process](https://docs.arduino.cc/arduino-cli/sketch-build-process/)
+- [Arduino CLI Sketch Specification](https://docs.arduino.cc/arduino-cli/sketch-specification/)
+- [Arduino Language Reference](https://docs.arduino.cc/language-reference/)
+- [SDCC](https://sdcc.sourceforge.net/)
+- [Sduino](https://github.com/tenbaht/sduino/)
+
+## ライセンス
+
+[Apache License 2.0 with LLVM Exception](LICENSE)
+（SPDX: `Apache-2.0 WITH LLVM-exception`）
+
+Copyright 2026 Hiroaki SHIBUKI
+
+次のものは、ライセンスが異なる。
+
+| 対象 | ライセンス |
+|---|---|
+| [`z80/variants/cpm/crt0.s`](z80/variants/cpm/crt0.s)（SDCC の `crt0.s` と同じ処理を含む） | GPL-2.0-or-later とリンク例外 |
+| [`licenses/`](licenses) の許諾文（配布するツールに入れるもの） | それぞれの文書の条件 |
+| 一緒にインストールされる SDCC、MAME、GDB | それぞれの配布物の `NOTICE.txt` と `licenses/` を参照。ソースは [GitHub Releases](https://github.com/hidori/arduino-core-z80/releases) にある |
+| 一緒にインストールされる Python 3（Windows・macOS） | [python-build-standalone](https://github.com/astral-sh/python-build-standalone) の配布物をそのまま使う |
+
+`crt0.s` と SDCC のライブラリはリンク例外付きなので、この Core で作ったプログラムに GPL は及ばない。

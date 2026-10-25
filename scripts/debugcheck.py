@@ -1,0 +1,531 @@
+"""デバッグ（IDE の「デバッグを開始」）の確認。scripts/test-cpm.py から使う。
+
+1. check_lines：ビルドした .elf の行の対応を確かめる。
+   SDCC が .asm の行ラベル（C$<ファイル>$<行>$...）から作る行の記録（.cdb）と、
+   GDB の行表を突き合わせる（cdb2elf.py とは別に .cdb を読む）。
+   - 行表の構造：別のファイルの行の範囲が重ならないこと、関数の先頭から最後の命令まで
+     その関数のファイルの行があること、関数の外のアドレスに行がないこと。
+     （範囲が重なると、GDB が表示する行が実行ごとに変わるため、GDB の答えだけでは確かめない。）
+   - アドレス → 行：同じアドレスに複数の行があるときは、関数の最初の行（関数名か { の行）と
+     最後の行（}）ではない行を表示すること。そういう行がなければ、最初の行を表示すること。
+   - 行 → アドレス：行の記録のアドレスになること。
+
+2. DebugSession：cortex-debug 1.5.1 と同じ形でデバッグを動かす。
+   arduino-cli debug --info の設定から、サーバー（OpenOCD の代わりに MAME を起動するスクリプト）を
+   cortex-debug と同じ引数で起動し（openocd.ts の serverArguments）、起動の印
+   （overrideGDBServerStartedRegex）を 10 秒（cortex-debug の SERVER_TIMEOUT）待つ。
+   GDB を MI で、cortex-debug と同じ順にコマンドを送って動かす（gdb.ts の launch の流れ。
+   拡張機能に同梱の gdbsupport.init と gdb-swo.init は読まない）。
+"""
+
+import glob
+import json
+import os
+import queue
+import re
+import socket
+import subprocess
+import threading
+import time
+
+LINE_RE = re.compile(r"L:C\$([^$]+)\$(\d+)\$[^:]*:([0-9A-Fa-f]+)$")
+LABEL_RE = re.compile(r"L:(X?)(G\$[^$]+|F[^$]+\$[^$]+)\$0\$0:([0-9A-Fa-f]+)$")
+FUNC_RE = re.compile(r"F:(G\$[^$]+|F[^$]+\$[^$]+)\$")
+
+# cortex-debug 1.5.1 の値
+SERVER_TIMEOUT = 10          # backend/server.ts の SERVER_TIMEOUT（ミリ秒を秒に）
+
+
+# ---------------------------------------------------------------------------
+# 1. 行の対応
+
+
+def _read_debug_info(build):
+    """.cdb から行の記録と関数の範囲、.cdb と .adb から関数の一覧を読む"""
+    cdb = glob.glob(os.path.join(build, "*.ino.cdb"))[0]
+    recs, starts, ends, funcs = [], {}, {}, set()
+    with open(cdb, errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            m = LINE_RE.match(line)
+            if m:
+                recs.append((m.group(1), int(m.group(2)), int(m.group(3), 16)))
+                continue
+            m = LABEL_RE.match(line)
+            if m:
+                (ends if m.group(1) else starts)[m.group(2)] = int(m.group(3), 16)
+                continue
+            m = FUNC_RE.match(line)
+            if m:
+                funcs.add(m.group(1))
+    # リンカの .cdb には、ライブラリのメンバーの関数（F: の行）が入らないため、.adb から補う
+    for adb in glob.glob(os.path.join(build, "**", "*.adb"), recursive=True):
+        with open(adb, errors="replace") as f:
+            for line in f:
+                m = FUNC_RE.match(line)
+                if m:
+                    funcs.add(m.group(1))
+    starts = {k: v for k, v in starts.items() if k in funcs}
+    return recs, starts, ends
+
+
+def _function_ranges(starts, ends):
+    """関数 → (先頭, 最後の命令のアドレス)。最後の印（XG/XF）がない関数（__naked）は
+    次の関数の手前まで（最後の命令は分からないので None）"""
+    ordered = sorted(starts.items(), key=lambda x: x[1])
+    ranges = {}
+    for i, (name, start) in enumerate(ordered):
+        if name in ends:
+            ranges[name] = (start, ends[name], True)
+        else:
+            nxt = ordered[i + 1][1] - 1 if i + 1 < len(ordered) else start
+            ranges[name] = (start, nxt, False)
+    return ranges
+
+
+def _function_at(addr, ranges):
+    for name, (start, last, _) in ranges.items():
+        if start <= addr <= last:
+            return name
+    return None
+
+
+def _gdb_batch(gdb, elf, commands):
+    """GDB に複数のコマンドを送り、コマンドごとの出力を返す"""
+    args = [gdb, "-batch", "-nx", "-ex", "maint expand-symtabs"]
+    for i, c in enumerate(commands):
+        args += ["-ex", "echo @@%d\\n" % i, "-ex", c]
+    out = subprocess.run(args + [elf], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         universal_newlines=True, errors="replace").stdout
+    res = {}
+    for part in out.split("@@")[1:]:
+        n, _, body = part.partition("\n")
+        if n.isdigit():
+            res[int(n)] = body.strip().replace("\n", " ")
+    return res
+
+
+def _line_table(gdb, elf):
+    """GDB の行表：[(ファイル名, 行, 先頭, 終わり)]（終わりは次の行か END のアドレス）"""
+    out = subprocess.run([gdb, "-batch", "-nx", "-ex", "maint expand-symtabs",
+                          "-ex", "maint info line-table", elf],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         universal_newlines=True, errors="replace").stdout
+    rows, fname, prev = [], None, None
+    for line in out.splitlines():
+        if line.startswith("symtab:"):
+            fname = os.path.basename(line.split()[1])
+            prev = None
+            continue
+        m = re.match(r"^\d+\s+(\S+)\s+0x([0-9a-fA-F]+)", line)
+        if not m or fname is None:
+            continue
+        addr = int(m.group(2), 16)
+        if prev is not None:
+            rows.append((fname, prev[0], prev[1], addr))
+        prev = None if m.group(1) == "END" else (int(m.group(1)), addr)
+    return rows
+
+
+def check_lines(gdb, build):
+    """行の対応のずれを、説明の文字列のリストで返す（空ならずれなし）"""
+    elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
+    recs, starts, ends = _read_debug_info(build)
+    ranges = _function_ranges(starts, ends)
+    problems = []
+
+    # 関数ごとの行の記録と、関数のファイル（関数の中の行の記録が最も多いファイル）
+    in_func = {}
+    for fname, line, addr in recs:
+        name = _function_at(addr, ranges)
+        if name:
+            in_func.setdefault(name, []).append((fname, line, addr))
+    func_file = {}
+    for name, rs in in_func.items():
+        counts = {}
+        for fname, _, _ in rs:
+            counts[fname] = counts.get(fname, 0) + 1
+        func_file[name] = max(sorted(counts), key=counts.get)
+    valid = [(n, f, l, a) for n, rs in in_func.items() for f, l, a in rs if f == func_file[n]]
+
+    # 行表の構造
+    table = _line_table(gdb, elf)
+    for i, (f1, l1, s1, e1) in enumerate(table):
+        for f2, l2, s2, e2 in table[i + 1:]:
+            if f1 != f2 and s1 < e2 and s2 < e1:
+                problems.append("行の範囲が重なっている：%s:%d（0x%x〜0x%x）と %s:%d（0x%x〜0x%x）"
+                                % (f1, l1, s1, e1, f2, l2, s2, e2))
+    for fname, line, start, end in table:
+        name = _function_at(start, ranges)
+        if name is None or func_file.get(name) != fname:
+            problems.append("関数の外に行がある：%s:%d（0x%x）" % (fname, line, start))
+    for name, (start, last, has_end) in sorted(ranges.items(), key=lambda x: x[1][0]):
+        if not has_end or name not in func_file:
+            continue
+        fname = func_file[name]
+        missing = [a for a in range(start, last + 1)
+                   if not any(f == fname and s <= a < e for f, _, s, e in table)]
+        if missing:
+            problems.append("関数 %s（%s）の 0x%x から %d バイトに行がない"
+                            % (name, fname, missing[0], len(missing)))
+
+    # アドレス → 行、行 → アドレス
+    lines_of = {}
+    for name, fname, line, addr in valid:
+        lines_of.setdefault(name, set()).add(line)
+    at_addr = {}
+    for name, fname, line, addr in valid:
+        at_addr.setdefault((name, fname, addr), set()).add(line)
+    commands, expects = [], []
+    for (name, fname, addr), lines in sorted(at_addr.items(), key=lambda x: x[0][2]):
+        first, last = min(lines_of[name]), max(lines_of[name])
+        middle = [l for l in lines if l not in (first, last)]
+        want = max(middle) if middle else (first if first in lines else last)
+        commands.append("info line *0x%x" % addr)
+        expects.append(("addr", fname, addr, want, sorted(lines)))
+    for name, fname, line, addr in sorted(set(valid)):
+        commands.append("info line %s:%d" % (fname, line))
+        expects.append(("line", fname, line, addr))
+    answers = _gdb_batch(gdb, elf, commands)
+    for i, e in enumerate(expects):
+        ans = answers.get(i, "")
+        if e[0] == "addr":
+            m = re.search(r'Line (\d+) of "([^"]+)"', ans)
+            got = (os.path.basename(m.group(2)), int(m.group(1))) if m else None
+            if got != (e[1], e[3]):
+                problems.append("0x%x：%s:%d と表示されるべき（同じアドレスの行 %s）が、GDB は「%s」"
+                                % (e[2], e[1], e[3], e[4], ans))
+        else:
+            m = re.search(r"address (0x[0-9a-fA-F]+)", ans)
+            if not m or int(m.group(1), 16) != e[3]:
+                problems.append("%s:%d：0x%x になるべきが、GDB は「%s」" % (e[1], e[2], e[3], ans))
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# 2. cortex-debug と同じ形でのデバッグ
+
+
+def debug_info(arduino_cli, fqbn, build, sketch, env):
+    """arduino-cli debug --info の結果を、IDE（vscode-arduino-tools 0.1.3 の mergeLaunchConfig）が
+    cortex-debug に渡す形にする"""
+    r = subprocess.run([arduino_cli, "debug", "--info", "-b", fqbn, "--input-dir", build,
+                        sketch, "--format", "json"],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                       universal_newlines=True)
+    info = json.loads(r.stdout)
+    conf = dict(info.get("custom_configs", {}).get("cortex-debug", {}))
+    conf.update({
+        "executable": info["executable"],
+        "servertype": info.get("server"),
+        "serverpath": info.get("server_path"),
+        "configFiles": info.get("server_configuration", {}).get("scripts", []),
+        "toolchainPrefix": info.get("toolchain_prefix"),
+        "toolchainPath": info.get("toolchain_path"),
+    })
+    return conf
+
+
+def gdb_path_of(conf):
+    """cortex-debug の getGdbPath（gdb.ts）と同じ決め方"""
+    if conf.get("gdbPath"):
+        return conf["gdbPath"]
+    exe = conf["toolchainPrefix"] + "-gdb" + (".exe" if os.name == "nt" else "")
+    if conf.get("toolchainPath"):
+        exe = os.path.normpath(os.path.join(conf["toolchainPath"], exe))
+    return exe
+
+
+def server_arguments(conf, port, cwd):
+    """cortex-debug の OpenOCD 用の引数（openocd.ts の serverArguments）"""
+    args = ["-c", "gdb_port %d" % port, "-c", "tcl_port %d" % (port + 1),
+            "-c", "telnet_port %d" % (port + 2)]
+    search = conf.get("searchDir") or []
+    for d in search:
+        args += ["-s", d]
+    if not search:
+        args += ["-s", cwd]
+    args += ["-f", "cortex-debug/support/openocd-helpers.tcl"]
+    for f in conf.get("configFiles", []):
+        args += ["-f", f]
+    return args + list(conf.get("serverArgs") or [])
+
+
+def _free_ports(n):
+    """連続した n 個の空きポートの先頭"""
+    for _ in range(100):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        base = s.getsockname()[1]
+        s.close()
+        ok = True
+        for p in range(base, base + n):
+            t = socket.socket()
+            try:
+                t.bind(("127.0.0.1", p))
+            except OSError:
+                ok = False
+            finally:
+                t.close()
+        if ok:
+            return base
+    raise RuntimeError("空きポートがありません")
+
+
+class _Reader:
+    def __init__(self, stream):
+        self.q = queue.Queue()
+        self.lines = []
+        threading.Thread(target=self._run, args=(stream,), daemon=True).start()
+
+    def _run(self, stream):
+        for raw in iter(stream.readline, b""):
+            self.q.put(raw.decode("utf-8", "replace").rstrip("\r\n"))
+        self.q.put(None)
+
+    def wait(self, pred, timeout):
+        deadline = time.monotonic() + timeout
+        while True:
+            rest = deadline - time.monotonic()
+            if rest <= 0:
+                return None
+            try:
+                line = self.q.get(timeout=rest)
+            except queue.Empty:
+                return None
+            if line is None:
+                return None
+            self.lines.append(line)
+            if pred(line):
+                return line
+
+
+def _process_exists(proc_pids):
+    return any(_alive(p) for p in proc_pids)
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _descendants(pid):
+    """pid の子孫のプロセス（Linux の /proc から）"""
+    kids = []
+    for d in glob.glob("/proc/[0-9]*/stat"):
+        try:
+            with open(d) as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            if int(fields[1]) == pid:
+                child = int(d.split("/")[2])
+                kids.append(child)
+                kids += _descendants(child)
+        except (OSError, IndexError, ValueError):
+            pass
+    return kids
+
+
+class DebugSession:
+    """cortex-debug と同じ形で、サーバーと GDB を動かす。
+
+    IDE の操作は、cortex-debug（gdb.ts）が GDB に送る MI に置き換えて行う：
+    続行 exec-continue、一時停止 exec-interrupt、ステップ exec-step / exec-next / exec-finish、
+    ブレークポイント break-insert / break-delete、再起動と Reset device は
+    止める → overrideRestartCommands → 続行（restartRequest）、停止は止める → break-delete →
+    target-disconnect（disconnectRequest）。
+    停止は (理由, ファイル名, 行, アドレス) で表す。
+    """
+
+    def __init__(self, conf, cwd, env, log, server_path=None, search_dir=None):
+        self.conf = dict(conf)
+        if server_path:
+            self.conf["serverpath"] = server_path
+        if search_dir is not None:
+            self.conf["searchDir"] = search_dir
+        self.cwd, self.env = cwd, env
+        self.logf = open(log, "ab")
+        self.server = self.gdb = None
+        self.pids = []
+        self.token = 0
+        self.bps = {}
+
+    def _log(self, text):
+        self.logf.write((text + "\n").encode())
+        self.logf.flush()
+
+    def start(self, breakpoints=()):
+        """サーバーを起動して GDB を接続し、ブレークポイントを置いて実行を始める。
+        エラーの文字列か None を返す"""
+        conf = self.conf
+        port = _free_ports(3)
+        server_cmd = [conf["serverpath"]] + server_arguments(conf, port, self.cwd)
+        self._log("$ %r" % server_cmd)
+        self.server = subprocess.Popen(server_cmd, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, cwd=self.cwd, env=self.env)
+        self.srv_out = _Reader(self.server.stdout)
+        started = re.compile(conf.get("overrideGDBServerStartedRegex")
+                             or r"Info\s:[^\n]*Listening on port \d+ for gdb connection", re.I)
+        if self.srv_out.wait(lambda l: started.search(l), SERVER_TIMEOUT) is None:
+            return ("サーバーの起動の印が %d 秒以内に出ません（cortex-debug はここで打ち切る）"
+                    % SERVER_TIMEOUT)
+        if os.path.isdir("/proc"):
+            self.pids = _descendants(self.server.pid)
+        gdb_cmd = ([gdb_path_of(conf), "-q", "--interpreter=mi2"]
+                   + list(conf.get("debuggerArgs") or []) + [conf["executable"]])
+        self._log("$ %r" % gdb_cmd)
+        self.gdb = subprocess.Popen(gdb_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, cwd=self.cwd)
+        self.out = _Reader(self.gdb.stdout)
+        # gdb.ts の launch の流れ（cortex-debug 1.5.1 のログで確かめた順序）
+        self.mi("gdb-version")
+        self.mi("gdb-set target-async on")
+        self.mi('interpreter-exec console "set print demangle on"')
+        self.mi('interpreter-exec console "set print asm-demangle on"')
+        r = self.mi("target-select extended-remote localhost:%d" % port, 120)
+        # .gdb の接続後のフック（CP/M の起動待ち）が continue するので、^running も接続できた印
+        if r is None or not re.match(str(self.token) + r"\^(connected|running)", r):
+            return "GDB が接続できません（%s）" % r
+        for c in conf.get("overrideLaunchCommands") or []:
+            self.mi(self._command(c))
+        for path, line in breakpoints:
+            self.add_breakpoint(path, line)
+        if conf.get("runToEntryPoint"):
+            self.mi("break-insert -t --function %s" % conf["runToEntryPoint"])
+        self.mi("exec-continue --all")
+        return None
+
+    @staticmethod
+    def _command(c):
+        """cortex-debug の COMMAND_MAP：- で始まれば MI、そうでなければ CLI"""
+        if c.startswith("-"):
+            return c[1:]
+        return 'interpreter-exec console "%s"' % c.replace("\\", "\\\\").replace('"', '\\"')
+
+    def mi(self, cmd, timeout=60):
+        self.token += 1
+        t = str(self.token)
+        self._log("> %s-%s" % (t, cmd))
+        self.gdb.stdin.write(("%s-%s\n" % (t, cmd)).encode())
+        self.gdb.stdin.flush()
+        line = self.out.wait(lambda l: l.startswith(t + "^"), timeout)
+        self._flush()
+        return line
+
+    def _flush(self):
+        for l in self.out.lines:
+            self._log("< " + l)
+        self.out.lines.clear()
+
+    def wait_stop(self, timeout):
+        """次の停止を待つ。CP/M の起動待ち（D000h の一時ブレークポイント）での停止は、
+        cortex-debug と同じく続行して数えない"""
+        deadline = time.monotonic() + timeout
+        while True:
+            line = self.out.wait(lambda l: l.startswith("*stopped"),
+                                 max(0.1, deadline - time.monotonic()))
+            self._flush()
+            if line is None:
+                return None
+            reason = re.search(r'reason="([^"]*)"', line)
+            fname = re.search(r'file="([^"]*)"', line)
+            lno = re.search(r'line="(\d+)"', line)
+            addr = re.search(r'addr="(0x[0-9a-fA-F]+)"', line)
+            stop = (reason.group(1) if reason else "",
+                    os.path.basename(fname.group(1)) if fname else None,
+                    int(lno.group(1)) if lno else None,
+                    int(addr.group(1), 16) if addr else None)
+            if stop[3] == 0xD000:
+                self.mi("exec-continue --thread 1")
+                continue
+            if stop[3] == 0 and not stop[0]:
+                continue      # 接続の直後の停止
+            return stop
+
+    def add_breakpoint(self, path, line):
+        r = self.mi('break-insert "%s:%d"' % (path, line))
+        m = re.search(r'number="(\d+)"', r or "")
+        if m:
+            self.bps[(os.path.basename(path), line)] = m.group(1)
+        return r
+
+    def delete_breakpoint(self, path, line):
+        num = self.bps.pop((os.path.basename(path), line), None)
+        return self.mi("break-delete %s" % num) if num else None
+
+    def add_breakpoint_running(self, path, line):
+        """実行中に置く（cortex-debug は止めてから置き、続行する）"""
+        self.mi("exec-interrupt")
+        self.out.wait(lambda l: l.startswith("*stopped"), 10)
+        self._flush()
+        r = self.add_breakpoint(path, line)
+        self.cont()
+        return r
+
+    def cont(self):
+        return self.mi("exec-continue --thread 1")
+
+    def pause(self):
+        self.mi("exec-interrupt")
+        return self.wait_stop(10)
+
+    def step(self, kind):
+        """kind：exec-step（ステップイン）、exec-next（オーバー）、exec-finish（アウト）"""
+        self.mi("%s --thread 1" % kind)
+        return self.wait_stop(30)
+
+    def locals(self):
+        r = self.mi("stack-list-variables --thread 1 --frame 0 --simple-values") or ""
+        return dict(re.findall(r'name="([^"]*)",(?:arg="1",)?type="[^"]*",value="([^"]*)"', r))
+
+    def frames(self):
+        r = self.mi("stack-list-frames --thread 1") or ""
+        return [(os.path.basename(f), int(l)) for f, l in re.findall(r'file="([^"]*)",fullname="[^"]*",line="(\d+)"', r)]
+
+    def restart(self, running):
+        """再起動・Reset device（gdb.ts の restartRequest）。実行中なら止めてから。"""
+        if running:
+            self.mi("exec-interrupt")
+            line = self.out.wait(lambda l: l.startswith("*stopped"), 10)
+            self._flush()
+        for c in self.conf.get("overrideRestartCommands") or []:
+            self.mi(self._command(c), 60)
+        self.mi("exec-continue --all")
+
+    def stop(self, running):
+        """停止ボタン（gdb.ts の disconnectRequest）。MAME が終わったかを返す"""
+        if running:
+            self.mi("exec-interrupt")
+            self.out.wait(lambda l: l.startswith("*stopped"), 10)
+            self._flush()
+        self.mi("break-delete")
+        self.mi("target-disconnect")
+        try:
+            self.gdb.stdin.write(b"-gdb-exit\n")
+            self.gdb.stdin.flush()
+        except OSError:
+            pass
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and _process_exists(self.pids):
+            time.sleep(0.2)
+        return not _process_exists(self.pids) if self.pids else None
+
+    def close(self):
+        if self.gdb and self.gdb.poll() is None:
+            self.gdb.kill()
+        if self.server:
+            pids = set(self.pids)
+            if os.path.isdir("/proc"):
+                pids |= set(_descendants(self.server.pid))
+            for p in [self.server.pid] + list(pids):
+                try:
+                    os.kill(p, 9)
+                except OSError:
+                    pass
+            self.server.wait()
+            time.sleep(0.5)
+            for l in self.srv_out.lines:
+                self._log("server: " + l)
+        self.logf.close()

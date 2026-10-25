@@ -1,0 +1,3 @@
+^ZERO OK$
+^INIT OK$
+^BUFFER OK$

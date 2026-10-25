@@ -1,0 +1,12 @@
+break setup
+continue
+print origin
+ptype struct point
+info registers pc
+break add
+continue
+bt
+tbreak Debug.ino:21
+continue
+print total
+detach

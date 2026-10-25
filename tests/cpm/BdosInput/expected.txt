@@ -1,0 +1,6 @@
+^STAT OK$
+^RAWIO EMPTY OK$
+^RAWIO=a$
+^READ=b$
+^LINE=HELLO$
+^LEN=5$

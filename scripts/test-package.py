@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Boards Manager で配布する Core の導入テスト。
+
+scripts/build-package.py で作ったものを、利用者と同じく Arduino CLI でインストールし、
+ビルド、MAME での実行（「書き込み」）、GDB でのデバッグ、Core の更新を確かめる。
+SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされたものを使う（Python 3 は Linux では OS のもの）。
+
+使い方：
+  scripts/test-package.py --work <ディレクトリ> --files <ディレクトリ> install
+      インデックスとアーカイブ（<files>）をこの PC の HTTP サーバーで配り、古い版（内容は同じで、版だけ
+      0.0.0 にしたもの）をインストールして確かめる。
+  scripts/test-package.py --work <ディレクトリ> --files <ディレクトリ> upgrade
+      install の続き。新しい版に更新して、もう一度確かめる。インターネットにつながらない状態で実行する
+      （ROM を取得し直さず、Core を更新しても動くことを確かめるため。つながるときはエラーにする）。
+  scripts/test-package.py --work <ディレクトリ> --url <インデックスの URL> public
+      公開したインデックスからインストールして確かめる。
+
+確かめること：
+  - 書き込めないフォルダで実行しても、エラーを表示せず、余計なファイルを作らないこと
+    （全ユーザー用にインストールした Windows の IDE と同じ条件）
+  - インストールした後の Core のフォルダに、何も書き込まないこと
+  - 「書き込み」で MAME が起動し、CP/M の画面に HelloWorld の出力が出ること
+  - 「デバッグを開始」からの操作（scripts/test-cpm.py と同じ。ブレークポイント、ステップ、変数、
+    一時停止、再起動、停止）ができること
+
+画面が必要（MAME のウィンドウを開く）。必要なツール：arduino-cli、Python 3（Linux では curl、unzip も）
+"""
+
+import argparse
+import functools
+import http.server
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tarfile
+import threading
+import urllib.parse
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FQBN = "Z80Core:z80:cpm"
+CORE = "Z80Core:z80"
+INDEX = "package_z80core_index.json"
+OLD_VERSION = "0.0.0"
+SERVER_PORT = 8765
+WINDOWS = os.name == "nt"
+
+
+def load(name, file):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, "scripts", file))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+test_cpm = load("test_cpm", "test-cpm.py")
+debugcheck = test_cpm.debugcheck
+
+
+class Failure(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# 配布（この PC の HTTP サーバー）
+
+
+def make_old_core(path, version, out):
+    """Core のアーカイブから、版だけを OLD_VERSION に変えたものを作る"""
+    old = os.path.join(out, "z80core-%s.tar.bz2" % OLD_VERSION)
+    with tarfile.open(path) as src, tarfile.open(old, "w:bz2") as dst:
+        for info in src:
+            data = src.extractfile(info).read()
+            top, name = info.name.split("/", 1)
+            if name == "platform.txt":
+                data = data.replace(("\nversion=%s\n" % version).encode(),
+                                    ("\nversion=%s\n" % OLD_VERSION).encode())
+                info.size = len(data)
+            info.name = "z80core-%s/%s" % (OLD_VERSION, name)
+            dst.addfile(info, io.BytesIO(data))
+    return old
+
+
+def make_local_index(files, work):
+    """配布するインデックスから、URL をこの PC のサーバーに変え、古い版を加えたものを作る。
+    新しい版の番号を返す"""
+    build_package = load("build_package", "build-package.py")
+    www = os.path.join(work, "www")
+    os.makedirs(www, exist_ok=True)
+    base = "http://127.0.0.1:%d/" % SERVER_PORT
+    with open(os.path.join(files, INDEX), encoding="utf-8") as f:
+        index = json.load(f)
+    package = index["packages"][0]
+    new = package["platforms"][-1]
+    package["platforms"] = [new]
+    archives = [new] + [s for t in package["tools"] for s in t["systems"]]
+    for a in archives:
+        source = os.path.join(files, a["archiveFileName"])
+        if os.path.exists(source):
+            shutil.copy(source, www)
+            a.update(build_package.file_entry(source, base + a["archiveFileName"]))
+    path = make_old_core(os.path.join(files, new["archiveFileName"]), new["version"], www)
+    old = dict(new, version=OLD_VERSION)
+    old.update(build_package.file_entry(path, base + os.path.basename(path)))
+    package["platforms"].insert(0, old)
+    with open(os.path.join(www, INDEX), "w", encoding="utf-8") as f:
+        json.dump(index, f)
+    return new["version"]
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def serve(directory):
+    handler = functools.partial(QuietHandler, directory=directory)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", SERVER_PORT), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# 画面（MAME が終わるときに保存する画像）の確認
+
+
+def read_png(path):
+    """PNG（8 ビットの RGB / RGBA）を (幅, 高さ, [行ごとの、画素が明るいか]) にする"""
+    with open(path, "rb") as f:
+        data = f.read()
+    pos, idat = 8, b""
+    while pos < len(data):
+        size = int.from_bytes(data[pos:pos + 4], "big")
+        kind, body = data[pos + 4:pos + 8], data[pos + 8:pos + 8 + size]
+        if kind == b"IHDR":
+            width, height = int.from_bytes(body[:4], "big"), int.from_bytes(body[4:8], "big")
+            if body[8] != 8 or body[9] not in (2, 6):
+                raise Failure("対応していない形式の PNG です：%s" % path)
+            bpp = 3 if body[9] == 2 else 4
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + size
+    raw = zlib.decompress(idat)
+    stride = width * bpp
+    prev, rows = bytearray(stride), []
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for x in range(stride):
+            a = line[x - bpp] if x >= bpp else 0
+            b = prev[x]
+            c = prev[x - bpp] if x >= bpp else 0
+            if kind == 1:
+                p = a
+            elif kind == 2:
+                p = b
+            elif kind == 3:
+                p = (a + b) // 2
+            elif kind == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                p = a if pa <= pb and pa <= pc else b if pb <= pc else c
+            else:
+                p = 0
+            line[x] = (line[x] + p) & 0xFF
+        rows.append([max(line[x:x + 3]) > 127 for x in range(0, stride, bpp)])
+        prev = line
+    return width, height, rows
+
+
+def check_screen(path):
+    """端末（80 文字 x 24 行）の画面に、HelloWorld の出力が出ていることを確かめる。
+
+        Z80 CP/M BIOS 1.0 ...
+        （空行）
+        CP/M 2.2 Copyright ...
+        （空行）
+        A>HELLOWOR
+        HELLO, CP/M!
+
+    文字の形は、同じ画面にある別の行の同じ文字と比べる。"""
+    width, height, rows = read_png(path)
+    if (width, height) != (640, 240):
+        raise Failure("画面の大きさが違います（%d x %d）：%s" % (width, height, path))
+
+    def text(row, col, n):
+        return [[rows[row * 10 + y][(col + i) * 8:(col + i) * 8 + 8] for y in range(10)]
+                for i in range(n)]
+
+    def blank(cell):
+        return not any(any(line) for line in cell)
+
+    line = text(5, 0, 80)
+    ok = (line[0:5] == text(4, 2, 5)                    # HELLO（A>HELLOWOR）
+          and line[7:11] == text(2, 0, 4)               # CP/M（CP/M 2.2 Copyright）
+          and not any(blank(c) for c in line[0:6] + line[7:12])
+          and all(blank(c) for c in [line[6]] + line[12:]))
+    if not ok:
+        raise Failure("画面に「HELLO, CP/M!」がありません：%s" % path)
+
+
+# ---------------------------------------------------------------------------
+# デバッグ
+
+
+class Session(debugcheck.DebugSession):
+    """Windows と macOS でも動くようにした DebugSession"""
+
+    def add_breakpoint(self, path, line):
+        # cortex-debug と同じく、\ を \\ にして送る
+        r = self.mi('break-insert "%s:%d"' % (path.replace("\\", "\\\\"), line))
+        m = re.search(r'number="(\d+)"', r or "")
+        if m:
+            self.bps[(os.path.basename(path), line)] = m.group(1)
+        return r
+
+    def stop(self, running):
+        super().stop(running)
+        # サーバーのスクリプトは、MAME が終わるまで待つ
+        try:
+            self.server.wait(timeout=20)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
+
+# ---------------------------------------------------------------------------
+
+
+class Tester:
+    def __init__(self, work, index_url):
+        self.work = work
+        self.cli = shutil.which("arduino-cli")
+        if not self.cli:
+            raise Failure("arduino-cli がありません")
+        self.data = os.path.join(work, "data")
+        self.artifacts = os.path.join(work, "artifacts")
+        self.locked = os.path.join(work, "locked")
+        os.makedirs(self.artifacts, exist_ok=True)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("Z80CORE_") and not k.startswith("ARDUINO_")}
+        env.update(ARDUINO_DIRECTORIES_DATA=self.data,
+                   ARDUINO_DIRECTORIES_USER=os.path.join(work, "user"),
+                   ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=index_url)
+        for name in ("NO_PROXY", "no_proxy"):
+            env[name] = ",".join(filter(None, [env.get(name), "127.0.0.1", "localhost"]))
+        self.env = env
+        self.errors = 0
+
+    def error(self, message):
+        """失敗を表示して、続ける（1 回の実行で、ほかの失敗も分かるようにするため）"""
+        print("ERROR: %s" % message, flush=True)
+        self.errors += 1
+
+    def attempt(self, method, *args):
+        try:
+            method(*args)
+        except Failure as e:
+            self.error(e)
+
+    def core_dir(self, version):
+        return os.path.join(self.data, "packages", "Z80Core", "hardware", "z80", version)
+
+    def lock(self):
+        """書き込めないフォルダを用意する（Windows の Program Files の代わり）"""
+        if not os.path.isdir(self.locked):
+            os.makedirs(self.locked)
+            if WINDOWS:
+                subprocess.run(["icacls", self.locked, "/deny", "*S-1-1-0:(WD,AD)"], check=True,
+                               stdout=subprocess.DEVNULL)
+            else:
+                os.chmod(self.locked, 0o555)
+        path = os.path.join(self.locked, "test")
+        for create in (lambda: open(path, "w").close(), lambda: os.mkdir(path)):
+            try:
+                create()
+            except OSError:
+                continue
+            raise Failure("書き込めないフォルダを用意できません（root や、管理者の特権では実行できません）")
+
+    def run(self, args, name, timeout=600):
+        """arduino-cli を実行し、出力を返す。出力は artifacts/<name>.log にも残す"""
+        cmd = [self.cli] + args
+        print("$ arduino-cli " + " ".join(args), flush=True)
+        log = os.path.join(self.artifacts, name + ".log")
+        with open(log, "wb") as f:
+            try:
+                code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=self.env,
+                                      cwd=self.locked, timeout=timeout).returncode
+            except subprocess.TimeoutExpired:
+                code = "%d 秒で打ち切り" % timeout
+        with open(log, encoding="utf-8", errors="replace") as f:
+            output = f.read()
+        if code != 0:
+            raise Failure("arduino-cli が失敗しました（%s）\n%s" % (code, output[-6000:]))
+        return output
+
+    def tree(self, version):
+        top = self.core_dir(version)
+        return sorted(os.path.relpath(os.path.join(d, f), top)
+                      for d, _, files in os.walk(top) for f in files)
+
+    def build_dir(self, name):
+        return os.path.join(self.work, "build", name)
+
+    def compile(self, sketch, phase):
+        name = os.path.basename(sketch)
+        build = self.build_dir(phase + "-" + name)
+        output = self.run(["compile", "-v", "-b", FQBN, "--build-path", build, sketch],
+                          "%s-compile-%s" % (phase, name))
+        tools = os.path.join(self.data, "packages", "Z80Core", "tools")
+        if os.path.join(tools, "sdcc") not in output.replace("/", os.sep):
+            raise Failure("一緒にインストールされた SDCC を使っていません")
+        bad = [l for l in output.splitlines()
+               if re.search(r"\berror\b|warning:|警告|\.adb'", l, re.I)]
+        if bad:
+            self.error("ビルドの出力にエラーか警告があります：\n%s\n---- 出力の終わりの部分\n%s"
+                       % ("\n".join(bad[:20]), output[-6000:]))
+        for ext in (".ino.com", ".ino.elf", ".ino.gdb"):
+            if not os.path.exists(os.path.join(build, name + ext)):
+                self.error("%s%s が作られていません" % (name, ext))
+        return build, output
+
+    def upload(self, sketch, build, phase):
+        """「書き込み」。MAME を 25 秒分だけ動かし、終わるときの画面を確かめる"""
+        snap = os.path.join(self.artifacts, phase + "-screen")
+        output = self.run(
+            ["upload", "-v", "-b", FQBN, "--input-dir", build, "--upload-property",
+             'upload.mame_flags=-seconds_to_run 25 -snapshot_directory "%s"' % snap, sketch],
+            phase + "-upload", timeout=180)
+        tools = os.path.join(self.data, "packages", "Z80Core", "tools")
+        if os.path.join(tools, "mame-rc2014") not in output.replace("/", os.sep):
+            raise Failure("一緒にインストールされた MAME を使っていません")
+        shots = [os.path.join(d, f) for d, _, files in os.walk(snap) for f in files]
+        if len(shots) != 1:
+            raise Failure("MAME の画面が保存されていません\n" + output[-3000:])
+        check_screen(shots[0])
+
+    def debug(self, label, sketch, build, scenario, phase):
+        print("debug: %s" % label, flush=True)
+        log = os.path.join(self.artifacts, "%s-debug-%s.log" % (phase, scenario.__name__))
+        conf = debugcheck.debug_info(self.cli, FQBN, build, sketch, self.env)
+        gdb = debugcheck.gdb_path_of(conf)
+        tools = os.path.join(self.data, "packages", "Z80Core", "tools", "z80-gdb")
+        if not os.path.normpath(gdb).startswith(tools) or not os.path.exists(gdb):
+            raise Failure("一緒にインストールされた GDB を使っていません：%s" % gdb)
+        breakpoints = [(os.path.join(sketch, f), l) for f, l in
+                       test_cpm.SCENARIO_BREAKPOINTS.get(scenario.__name__, [])]
+        s = Session(conf, self.locked, self.env, log)
+        try:
+            error = s.start(breakpoints) or scenario(s, sketch)
+        finally:
+            s.close()
+        if error:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                tail = f.read()[-6000:]
+            raise Failure("%s：%s\n%s" % (label, error, tail))
+
+    def check(self, version, phase):
+        """インストールした Core で、ビルド・実行・デバッグを確かめる"""
+        core = self.core_dir(version)
+        before = self.tree(version)
+        sketches = os.path.join(self.work, "sketches")
+        hello = os.path.join(sketches, "example", "HelloWorld")
+        debug = os.path.join(sketches, "Debug")
+        loop = os.path.join(sketches, "HelloWorld")
+        if not os.path.isdir(sketches):
+            shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "HelloWorld"), hello)
+            shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Debug"), debug)
+            shutil.copytree(os.path.join(ROOT, "tests", "cpm", "HelloWorld"), loop)
+
+        hello_build, output = self.compile(hello, phase + "-example")
+        fetched = "24886009.BIN" in output
+        self.attempt(self.upload, hello, hello_build, phase)
+        debug_build, _ = self.compile(debug, phase)
+        loop_build, _ = self.compile(loop, phase)
+        self.attempt(self.debug, "ブレークポイントなし", hello, hello_build,
+                     test_cpm.scenario_no_breakpoint, phase)
+        self.attempt(self.debug, "ステップ・変数・続行・再起動・停止", debug, debug_build,
+                     test_cpm.scenario_operations, phase)
+        self.attempt(self.debug, "一時停止・実行中のブレークポイント", loop, loop_build,
+                     test_cpm.scenario_running, phase)
+
+        after = self.tree(version)
+        if after != before:
+            raise Failure("Core のフォルダの中身が変わりました：%s"
+                          % sorted(set(after) ^ set(before))[:20])
+        if os.listdir(self.locked):
+            raise Failure("作業フォルダにファイルができました：%s" % os.listdir(self.locked))
+        if self.errors:
+            raise Failure("%d 件の失敗があります（上の ERROR）" % self.errors)
+        return fetched
+
+
+def online():
+    try:
+        socket.create_connection(("raw.githubusercontent.com", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+def main():
+    # Windows の日本語以外のコードページでも表示できるようにする
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--work", required=True)
+    parser.add_argument("--files")
+    parser.add_argument("--url")
+    parser.add_argument("phase", choices=["install", "upgrade", "public"])
+    args = parser.parse_args()
+    work = os.path.abspath(args.work)
+    os.makedirs(work, exist_ok=True)
+
+    url = args.url or "http://127.0.0.1:%d/%s" % (SERVER_PORT, INDEX)
+    try:
+        t = Tester(work, url)
+        t.lock()
+        if args.phase == "public":
+            t.run(["core", "update-index"], "update-index")
+            t.run(["core", "install", CORE], "install")
+            versions = os.listdir(os.path.dirname(t.core_dir("")))
+            t.check(versions[0], "public")
+        elif args.phase == "install":
+            make_local_index(args.files, work)
+            serve(os.path.join(work, "www"))
+            t.run(["core", "update-index"], "update-index")
+            t.run(["core", "install", "%s@%s" % (CORE, OLD_VERSION)], "install")
+            t.check(OLD_VERSION, "install")
+        else:
+            if online():
+                raise Failure("インターネットにつながらない状態で実行してください")
+            with open(os.path.join(work, "www", INDEX), encoding="utf-8") as f:
+                version = json.load(f)["packages"][0]["platforms"][-1]["version"]
+            serve(os.path.join(work, "www"))
+            t.run(["core", "upgrade", CORE], "upgrade")
+            if os.path.exists(t.core_dir(OLD_VERSION)):
+                raise Failure("古い版の Core が残っています（更新されていません）")
+            if t.check(version, "upgrade"):
+                raise Failure("Core の更新の後に ROM を取得し直しました")
+    except Failure as e:
+        print("FAIL: %s: %s" % (args.phase, e), flush=True)
+        return 1
+    print("PASS: %s" % args.phase, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

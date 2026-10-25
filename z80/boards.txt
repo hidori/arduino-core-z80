@@ -1,0 +1,32 @@
+# Arduino Core for Z80 PCs - ボード定義
+
+menu.mamedebug=MAME デバッガ
+
+##############################################################
+# Generic CP/M（CP/M 2.2 互換、Z80）
+#
+# .COM 形式（0100h にロードされ、0100h から実行される）を出力する。
+
+cpm.name=Generic CP/M
+
+cpm.build.board=CPM
+cpm.build.core=z80
+cpm.build.variant=cpm
+cpm.build.crt0=crt0.s
+cpm.build.extra_flags=
+# コードは 0100h から置く（先頭は crt0）。--data-loc 0 で、RAM 領域をコードの後ろに続けて置く。
+cpm.build.ldflags=--code-loc 0x0100 --data-loc 0
+cpm.build.output_format=com
+cpm.build.output_ext=com
+
+# 書き込み：MAME（RC2014 Pro ＋ RC2014 公式の CP/M 2.2）で実行する（platform.txt の tools.mame）。
+# upload.protocol を指定すると、ポートや書き込み装置を選ばなくても書き込みができる。
+cpm.upload.tool.default=mame
+cpm.upload.protocol=mame
+
+cpm.menu.mamedebug.none=なし
+cpm.menu.mamedebug.none.upload.mame_flags=
+cpm.menu.mamedebug.builtin=MAME 内蔵デバッガ
+cpm.menu.mamedebug.builtin.upload.mame_flags=-debug
+cpm.menu.mamedebug.gdbstub=gdbstub（ポート 23946）
+cpm.menu.mamedebug.gdbstub.upload.mame_flags=-debug -debugger gdbstub -debugger_port 23946

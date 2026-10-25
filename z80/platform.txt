@@ -1,0 +1,114 @@
+# Arduino Core for Z80 PCs
+#
+# Arduino CLI Platform Specification：
+# https://docs.arduino.cc/arduino-cli/platform-specification/
+
+name=Z80 Core
+version=0.0.1
+
+# SDCC の実行ファイルがあるディレクトリ（末尾に / を付ける）。
+# 空なら PATH から探す。platform.local.txt で上書きできる。
+# （Boards Manager で配布する Core では、scripts/build-package.py が、一緒にインストールされる SDCC に書き換える。）
+compiler.path=
+compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
+# Windows では sdcc.bat（処理は sdcc.ps1）を使う。
+compiler.wrapper.windows="{runtime.platform.path}/tools/sdcc.bat"
+
+# --debug：デバッグ情報（.adb、リンク後の .cdb）を出す。実行形式（.com）は変わらない。
+# プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
+# -Wl-u：リンカがアドレスを確定させたリスト（.rst）を出す。
+compiler.c.flags=-mz80 --std-sdcc11
+compiler.c.debug_flags=--debug
+compiler.c.extra_flags=
+compiler.ldflags=-mz80 --no-std-crt0 --debug -Wl-u
+compiler.defines=-DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+
+# コンパイル（.ino から生成された .cpp も C としてコンパイルする）
+recipe.c.o.pattern={compiler.wrapper} cc "--bin={compiler.path}" {compiler.c.flags} {compiler.c.debug_flags} {compiler.defines} {build.extra_flags} {compiler.c.extra_flags} {includes} "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern={recipe.c.o.pattern}
+recipe.S.o.pattern={compiler.wrapper} as "--bin={compiler.path}" "{source_file}" "{object_file}"
+
+# プリプロセス（ライブラリ検出・プロトタイプ生成用）
+recipe.preproc.macros={compiler.wrapper} pp "--bin={compiler.path}" {compiler.c.flags} {compiler.defines} {build.extra_flags} {compiler.c.extra_flags} {includes} "{source_file}" -o "{preprocessed_file_path}"
+
+# アーカイブ
+recipe.ar.pattern="{compiler.path}sdar" rc "{archive_file_path}" "{object_file}"
+
+# リンク。スタートアップはバリアントの crt0.s をリンク前にアセンブルし、先頭に置く。
+recipe.hooks.linking.prelink.1.pattern={compiler.wrapper} as "--bin={compiler.path}" "{build.variant.path}/{build.crt0}" "{build.path}/crt0.rel"
+recipe.c.combine.pattern={compiler.wrapper} link "--bin={compiler.path}" {compiler.ldflags} {build.ldflags} "{build.path}/crt0.rel" {object_files} "{archive_file_path}" -o "{build.path}/{build.project_name}.ihx"
+
+# 実行形式への変換
+recipe.objcopy.hex.pattern={compiler.wrapper} hex "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.hex"
+recipe.objcopy.bin.pattern={compiler.wrapper} {build.output_format} "--bin={compiler.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.{build.output_ext}"
+
+# GDB でデバッグするための ELF（.elf）と、MAME の gdbstub に接続する GDB の設定（.gdb）。
+# SDCC は Z80 の ELF を出せないため、.cdb などから cdb2elf.py で作る（Python 3 が必要）。
+# あわせて、「デバッグを開始」で使う GDB と MAME の ROM がなければ取得する（失敗しても警告だけ）。
+recipe.objcopy.elf.pattern={compiler.wrapper} elf "--python={tools.mame.python}" "--default-python={tools.mame.default_python}" "--rom-dir={tools.mame.rom_dir}" "--gdb-dir={debug.toolchain.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.elf" --adb-dir "{build.path}" --src "{build.source.path}" --src "{build.core.path}" --includes-cache "{build.path}/includes.cache" --gdb-script "{build.path}/{build.project_name}.gdb" --tdesc "{runtime.platform.path}/tools/mame-z80.xml" --port 23946
+
+# --export-binaries で保存するファイル
+recipe.output.tmp_file={build.project_name}.{build.output_ext}
+recipe.output.save_file={build.project_name}.{build.variant}.{build.output_ext}
+
+# サイズ表示
+recipe.size.pattern={compiler.wrapper} size "{build.path}/{build.project_name}.{build.output_ext}"
+recipe.size.regex=^Program size:\s+([0-9]+)
+
+# 書き込み（MAME の起動）
+# IDE / CLI の「書き込み」で、ビルドした実行形式を MAME で実行する（ポートの選択は不要）。
+# ROM は、ビルドか実行のときに Core の外の既定の場所に取得する（tools/fetch-rc2014.sh を参照）。
+# {upload.mame_flags} は、ボードの「MAME デバッガ」メニューで指定する MAME のオプション。
+tools.mame.upload.params.verbose=
+tools.mame.upload.params.quiet=
+tools.mame.mame=
+tools.mame.rom_dir=
+tools.mame.python=
+# Boards Manager で Core と一緒にインストールされる MAME と Python 3。上の指定と環境変数がないときに使う。
+# リポジトリでは空で、配布物を作るときに scripts/build-package.py が書き換える。
+tools.mame.default_mame=
+tools.mame.default_python=
+tools.mame.upload.pattern="{runtime.platform.path}/tools/run-cpm.sh" "--mame={tools.mame.mame}" "--rom-dir={tools.mame.rom_dir}" "--python={tools.mame.python}" "--default-mame={tools.mame.default_mame}" "--default-python={tools.mame.default_python}" "{build.path}/{build.project_name}.{build.output_ext}" {upload.mame_flags}
+tools.mame.upload.pattern.windows="{runtime.platform.path}/tools/run-cpm.bat" "--mame={tools.mame.mame}" "--rom-dir={tools.mame.rom_dir}" "--python={tools.mame.python}" "--default-mame={tools.mame.default_mame}" "--default-python={tools.mame.default_python}" "{build.path}/{build.project_name}.{build.output_ext}" {upload.mame_flags}
+
+# デバッグ（IDE の「デバッグを開始」）
+# 「検証」でビルドした後に「デバッグを開始」で、MAME を gdbstub 付きで起動し、GDB を接続する。
+# cortex-debug に OpenOCD の代わりとして tools/mame-gdbserver.sh（Windows は powershell.exe で
+# tools/mame-gdbserver.ps1）を起動させ、OpenOCD 用の引数からポートと .COM ファイルを受け取る。
+# GDB は Core の tools/gdb に置いたもの（ビルドのときに、なければ tools/fetch-gdb.sh / fetch-gdb.bat で取得する）。
+# Boards Manager で配布する Core では、一緒にインストールされる GDB（build-package.py が書き換える）。
+# 別の GDB を使うときは、platform.local.txt で debug.cortex-debug.custom.gdbPath を指定する。
+debug.executable={build.path}/{build.project_name}.elf
+debug.toolchain.prefix=z80-unknown-elf
+# 公式の Core と同じく debug.toolchain.path で GDB のフォルダを指定する
+# （cortex-debug が <prefix>-gdb を探し、Windows では .exe を付ける）。
+debug.toolchain.path={runtime.platform.path}/tools/gdb/bin/
+debug.server=openocd
+debug.server.openocd.path={tools.gdbserver.path}
+tools.gdbserver.path={runtime.platform.path}/tools/mame-gdbserver.sh
+tools.gdbserver.path.windows=powershell.exe
+# .COM ファイルと run-cpm のオプションは、OpenOCD の設定ファイル（-f）として渡す
+debug.server.openocd.scripts.0={build.path}/{build.project_name}.{build.output_ext}
+debug.server.openocd.scripts.1=--mame={tools.mame.mame}
+debug.server.openocd.scripts.2=--rom-dir={tools.mame.rom_dir}
+debug.server.openocd.scripts.3=--python={tools.mame.python}
+debug.server.openocd.scripts.4=--default-mame={tools.mame.default_mame}
+debug.server.openocd.scripts.5=--default-python={tools.mame.default_python}
+# Windows では、PowerShell が最初の -c 以降の引数を 1 つのコマンドにつなげて実行するため、
+# -s（searchDir）に mame-gdbserver.ps1 を実行するコマンドを入れる（詳しくは mame-gdbserver.ps1）
+debug.cortex-debug.custom.searchDir.0={tools.gdbserver.search_dir}
+tools.gdbserver.search_dir={runtime.platform.path}/tools
+tools.gdbserver.search_dir.windows=x;iex(gc -raw '{runtime.platform.path}/tools/mame-gdbserver.ps1');#
+# MAME を起動したら GDB を起動する（mame-gdbserver の出力で知る）。MAME が接続を待ち始めるまでは、
+# GDB が接続を再試行する（.gdb の set tcp connect-timeout）。cortex-debug はこの出力を 10 秒しか
+# 待たないため、MAME の起動（初回は時間がかかることがある）を待たずに出す。
+debug.cortex-debug.custom.overrideGDBServerStartedRegex=mame-gdbserver: started
+# 接続した後に、ELF を書き込まない・リセットしない（既定はどちらも行う）
+debug.cortex-debug.custom.overrideLaunchCommands.0=-gdb-set confirm off
+# 「再起動」と「Reset device」は、公式の Core（monitor reset halt）と同じくマシンをリセットする。
+# MAME はリセットのたびに CP/M を起動し直し、プログラムを読み込み直す（-autoboot_command）。
+debug.cortex-debug.custom.overrideRestartCommands.0=-gdb-set confirm off
+debug.cortex-debug.custom.overrideRestartCommands.1=monitor softreset
+# 接続の直後にレジスタ定義を差し替え、切断のときに MAME を終了させる設定
+debug.cortex-debug.custom.debuggerArgs.0=-x
+debug.cortex-debug.custom.debuggerArgs.1={build.path}/{build.project_name}.gdb

@@ -1,0 +1,246 @@
+# Boards Manager で配布する Core とツールを作り、導入テストに通ったら GitHub Releases に置く。
+#
+#   1. ツール（SDCC・MAME・GDB）を作る（sdcc.yml・mame.yml・z80-gdb.yml）
+#   2. Core のアーカイブとパッケージインデックスを作る（scripts/build-package.py）
+#   3. Windows・macOS・Linux で、インストール・ビルド・MAME での実行・デバッグ・Core の更新・
+#      更新後のオフラインでの実行を確かめる（scripts/test-package.py）
+#   4. 3 がすべて通ったときだけ公開する。Core の版（z80/platform.txt の version）の
+#      リリースがすでにあるときは公開しない（新しい版を出すときは version を上げる）
+#   5. 公開した URL からインストールして確かめる
+#
+# リリースの名前：
+#   z80core-<版>                         Core
+#   sdcc-*、mame-rc2014-*、z80-gdb-*     ツールとそのソース
+#   boards-manager                       パッケージインデックス（URL を変えないため、名前を固定して上書きする）
+#
+# ROM と CP/M のシステムトラックは、テストの中で配布元から取得し、保存も公開もしない。
+
+name: package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - z80/**
+      - tests/cpm/**
+      - scripts/build-*
+      - scripts/test-*
+      - scripts/debugcheck.py
+      - .github/workflows/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  INDEX: package_z80core_index.json
+
+jobs:
+  sdcc:
+    uses: ./.github/workflows/sdcc.yml
+  mame:
+    uses: ./.github/workflows/mame.yml
+  z80-gdb:
+    uses: ./.github/workflows/z80-gdb.yml
+
+  package:
+    needs: [sdcc, mame, z80-gdb]
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.build.outputs.release }}
+      publish: ${{ steps.build.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tool-*
+          path: tools
+          merge-multiple: true
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=
+          if gh release view boards-manager -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download boards-manager -R "$GITHUB_REPOSITORY" -D base -p "$INDEX"
+            base="--base-index base/$INDEX"
+          fi
+          scripts/build-package.py --tools tools --out package $base
+          release=z80core-$(sed -n 's/^version=//p' z80/platform.txt)
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+          if gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "公開済みのため、公開しない: $release"
+          else
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package/*
+
+  test:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "{package,tool-*}"
+          path: files
+          merge-multiple: true
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libgl1-mesa-dri
+      - name: install
+        if: runner.os != 'Windows'
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
+          $python scripts/test-package.py --work "$RUNNER_TEMP/test" --files files install
+      # Git の bash から起動すると、管理者の特権で、書き込めないフォルダにも書けてしまう
+      - name: install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python scripts/test-package.py --work "$env:RUNNER_TEMP/test" --files files install
+      - name: go offline
+        run: |
+          # 取得元に届かないようにする（ジョブの実行に要る接続は残す）
+          hosts=/etc/hosts
+          sudo=sudo
+          if [ "$RUNNER_OS" = Windows ]; then
+            hosts=/c/Windows/System32/drivers/etc/hosts
+            sudo=
+          fi
+          for h in github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com \
+            release-assets.githubusercontent.com downloads.arduino.cc; do
+            echo "127.0.0.1 $h"
+          done | $sudo tee -a "$hosts"
+          [ "$RUNNER_OS" != Windows ] || ipconfig //flushdns
+      - name: upgrade
+        if: runner.os != 'Windows'
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
+          $python scripts/test-package.py --work "$RUNNER_TEMP/test" --files files upgrade
+      - name: upgrade (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python scripts/test-package.py --work "$env:RUNNER_TEMP/test" --files files upgrade
+      # 実行のログと、MAME の画面（ROM とディスクイメージは入らない）
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-${{ matrix.os }}
+          path: ${{ runner.temp }}/test/artifacts
+
+  publish:
+    needs: [package, test]
+    if: needs.package.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dl
+      - name: tools
+        run: |
+          # <名前> <ビルドのスクリプト> <題> <説明>：同じ名前のリリースがなければ作る
+          publish_tool() {
+            release=$(sed -n 's/^RELEASE=//p' "scripts/$2")
+            if gh release view "$release" >/dev/null 2>&1; then
+              echo "公開済み: $release"
+              return
+            fi
+            mkdir "assets-$1"
+            cp dl/tool-"$1"-*/* dl/src-"$1"*/* "scripts/$2" "assets-$1/"
+            (cd "assets-$1" && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
+            gh release create "$release" --target "$GITHUB_SHA" --latest=false \
+              --title "$3 ($release)" --notes "$4" "assets-$1"/*
+          }
+          common="Arduino Core for Z80 PCs を Boards Manager でインストールすると、一緒にインストールされる。
+          対応するソースは、このリリースに添付したアーカイブ（変更なし）と、作るのに使ったスクリプト。
+          ライセンスは、アーカイブの中の \`NOTICE.txt\` と \`licenses/\` を参照。"
+          publish_tool sdcc build-sdcc.sh "SDCC for Z80" \
+            "SDCC 4.6.0 の、Z80 用のファイルだけをまとめたもの（\`scripts/build-sdcc.sh\`）。
+          Linux・Windows 用は公式の配布物から取り出し、macOS（Apple Silicon）用はソースからビルドした。
+
+          $common"
+          publish_tool mame build-mame.sh "MAME for RC2014" \
+            "MAME 0.289 を、RC2014 だけに絞ってビルドしたもの（\`scripts/build-mame.sh\`）。MAME の公式の配布物ではない。
+          ROM は入っていない。
+
+          $common"
+          publish_tool z80-gdb build-gdb.sh "Z80 GDB" \
+            "Z80 用の GDB 18.1（z80-unknown-elf-gdb）。MAME の gdbstub に接続してデバッグするためのもの（\`scripts/build-gdb.sh\`）。
+
+          $common"
+      - name: core
+        run: |
+          release=${{ needs.package.outputs.release }}
+          gh release create "$release" --target "$GITHUB_SHA" --title "Z80 Core ($release)" \
+            --notes "Boards Manager で配布する Core。インストールの方法は README.md を参照。" \
+            dl/package/"$release".tar.bz2 dl/package/python3-*-linux.tar.gz
+      - name: index
+        run: |
+          gh release view boards-manager >/dev/null 2>&1 ||
+            gh release create boards-manager --target "$GITHUB_SHA" --latest=false \
+              --title "Boards Manager のパッケージインデックス" \
+              --notes "Arduino IDE の「追加のボードマネージャの URL」に指定するファイル。使い方は README.md を参照。"
+          gh release upload boards-manager --clobber "dl/package/$INDEX"
+
+  verify:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libgl1-mesa-dri
+      - name: install from the published index
+        if: runner.os != 'Windows'
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
+          $python scripts/test-package.py --work "$RUNNER_TEMP/test" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/boards-manager/$INDEX" public
+      - name: install from the published index (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: >-
+          python scripts/test-package.py --work "$env:RUNNER_TEMP/test"
+          --url "https://github.com/$env:GITHUB_REPOSITORY/releases/download/boards-manager/$env:INDEX" public
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-verify-${{ matrix.os }}
+          path: ${{ runner.temp }}/test/artifacts
