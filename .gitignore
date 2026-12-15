@@ -33,6 +33,9 @@ build/
 # 配布物
 dist/
 
+# make tools で入れるツール
+.tools/
+
 # エディタ・OS
 .vscode/
 *~

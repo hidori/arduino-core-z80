@@ -8,7 +8,20 @@ CORE_DIR := z80
 # Windows 側のスケッチブックフォルダ（WSL のパス）。未指定なら自動検出する。
 WIN_SKETCHBOOK ?=
 
-.PHONY: deploy
+# CP/M エミュレータ cpmulator（https://github.com/skx/cpmulator、MIT License）
+CPMULATOR_VERSION := v0.24.0
+TOOLS_DIR := $(CURDIR)/.tools
+
+.PHONY: deploy tools test
+
+# テスト用のツールを $(TOOLS_DIR)/bin に入れる（Go が必要）。
+tools:
+	GOBIN="$(TOOLS_DIR)/bin" go install github.com/skx/cpmulator@$(CPMULATOR_VERSION)
+
+# E2E テスト（Arduino CLI でビルドし、cpmulator で実行して出力を確かめる）。
+# 特定のテストだけ実行する場合：make test TESTS="HelloWorld UserMain"
+test:
+	scripts/test-cpm.sh $(TESTS)
 
 # Windows 側の hardware/$(VENDOR)/$(ARCH) を削除し、$(CORE_DIR)/ をコピーする。
 deploy:

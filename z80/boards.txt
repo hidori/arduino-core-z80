@@ -1,0 +1,18 @@
+# Arduino Core for Z80 PCs - ボード定義
+
+##############################################################
+# Generic CP/M（CP/M 2.2 互換、Z80）
+#
+# .COM 形式（0100h にロードされ、0100h から実行される）を出力する。
+
+cpm.name=Generic CP/M
+
+cpm.build.board=CPM
+cpm.build.core=z80
+cpm.build.variant=cpm
+cpm.build.crt0=crt0.s
+cpm.build.extra_flags=
+# コードは 0100h から置く（先頭は crt0）。--data-loc 0 で、RAM 領域をコードの後ろに続けて置く。
+cpm.build.ldflags=--code-loc 0x0100 --data-loc 0
+cpm.build.output_format=com
+cpm.build.output_ext=com

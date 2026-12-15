@@ -1,0 +1,44 @@
+# Arduino Core for Z80 PCs
+#
+# Arduino CLI Platform Specification：
+# https://docs.arduino.cc/arduino-cli/platform-specification/
+
+name=Z80 Core
+version=0.0.1
+
+# SDCC の実行ファイルがあるディレクトリ（末尾に / を付ける）。
+# 空なら PATH から探す。platform.local.txt で上書きできる。
+compiler.path=
+compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
+
+compiler.c.flags=-mz80 --std-sdcc11
+compiler.c.extra_flags=
+compiler.ldflags=-mz80 --no-std-crt0
+compiler.defines=-DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
+
+# コンパイル（.ino から生成された .cpp も C としてコンパイルする）
+recipe.c.o.pattern={compiler.wrapper} cc "--bin={compiler.path}" {compiler.c.flags} {compiler.defines} {build.extra_flags} {compiler.c.extra_flags} {includes} "{source_file}" -o "{object_file}"
+recipe.cpp.o.pattern={recipe.c.o.pattern}
+recipe.S.o.pattern={compiler.wrapper} as "--bin={compiler.path}" "{source_file}" "{object_file}"
+
+# プリプロセス（ライブラリ検出・プロトタイプ生成用）
+recipe.preproc.macros={compiler.wrapper} pp "--bin={compiler.path}" {compiler.c.flags} {compiler.defines} {build.extra_flags} {compiler.c.extra_flags} {includes} "{source_file}" -o "{preprocessed_file_path}"
+
+# アーカイブ
+recipe.ar.pattern="{compiler.path}sdar" rc "{archive_file_path}" "{object_file}"
+
+# リンク。スタートアップはバリアントの crt0.s をリンク前にアセンブルし、先頭に置く。
+recipe.hooks.linking.prelink.1.pattern={compiler.wrapper} as "--bin={compiler.path}" "{build.variant.path}/{build.crt0}" "{build.path}/crt0.rel"
+recipe.c.combine.pattern={compiler.wrapper} link "--bin={compiler.path}" {compiler.ldflags} {build.ldflags} "{build.path}/crt0.rel" {object_files} "{archive_file_path}" -o "{build.path}/{build.project_name}.ihx"
+
+# 実行形式への変換
+recipe.objcopy.hex.pattern=cp "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.hex"
+recipe.objcopy.bin.pattern={compiler.wrapper} {build.output_format} "--bin={compiler.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.{build.output_ext}"
+
+# --export-binaries で保存するファイル
+recipe.output.tmp_file={build.project_name}.{build.output_ext}
+recipe.output.save_file={build.project_name}.{build.variant}.{build.output_ext}
+
+# サイズ表示
+recipe.size.pattern={compiler.wrapper} size "{build.path}/{build.project_name}.{build.output_ext}"
+recipe.size.regex=^Program size:\s+([0-9]+)

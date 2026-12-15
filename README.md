@@ -4,8 +4,8 @@ Arduino IDE / Arduino CLI を使用して、Z80 搭載レトロ PC 向けの
 アプリケーションを C 言語および Z80 アセンブリ言語で開発するための
 Arduino Core。
 
-最初のターゲットは **NEC PC-8001**。
-将来的には MSX や PC-8801 などへの対応も目指す。
+最初のターゲットは **Generic CP/M**（CP/M 2.2 互換の Z80 機）。
+その後、NEC PC-8001・MSX・PC-8801 などへの対応も目指す。
 
 ## 概要
 
@@ -30,23 +30,24 @@ Z80 の低レベル操作とレトロ PC の BASIC に由来する
 
 ## 開発状況
 
-**Status: Planning**
+**Status: Early Development**
 
-現在は仕様策定・技術検証段階。
-
-実装・動作検証は未完了。
+Generic CP/M 向けに、Arduino CLI で `setup()` / `loop()` のスケッチを
+.COM ファイルにビルドし、CP/M エミュレータで実行できるところまで実装済み。
+`basic.h` / `z80.h` の API と時間管理は未実装。
 
 ## 対応機種
 
 | 機種 | 状態 |
 |---|---|
-| NEC PC-8001 | 初期開発対象 |
+| Generic CP/M | 初期開発対象（FQBN：`Z80Core:z80:cpm`） |
+| NEC PC-8001 | 将来対応候補 |
 | MSX1 | 将来対応候補 |
 | NEC PC-8801 | 将来対応候補 |
 | SHARP X1 | 後回し |
 | SHARP MZ シリーズ | 後回し |
 
-初期開発では BASIC ROM を搭載した機種を優先する。
+Generic CP/M の次は、BASIC ROM を搭載した機種を優先する。
 
 ## 開発環境
 
@@ -58,6 +59,17 @@ Z80 の低レベル操作とレトロ PC の BASIC に由来する
 | アセンブラ | sdasz80 |
 | アーカイバ | sdar |
 | リンカ | SDCC / sdldz80 |
+
+### テスト
+
+`tests/cpm/` のスケッチを Arduino CLI でビルドし、
+CP/M エミュレータ [cpmulator](https://github.com/skx/cpmulator)（MIT License）で実行して、
+出力を確かめる。CP/M 本体のバイナリはリポジトリに置かない。
+
+```sh
+make tools   # cpmulator を .tools/bin に入れる（Go が必要）
+make test    # E2E テスト
+```
 
 ## 構成
 
@@ -75,7 +87,8 @@ Z80Core/z80/
 ├── programmers.txt     書き込み手段の定義（任意）
 ├── keywords.txt        IDE のシンタックスハイライト（任意）
 ├── cores/z80/          Core（スタートアップ、デフォルト main()、z80.h 等）
-├── variants/pc8001/    PC-8001 Variant（basic.h 実装、時間管理、pc8001.h）
+├── tools/              SDCC を Arduino CLI から呼ぶためのラッパー
+├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ等）
 └── libraries/          同梱ライブラリ（任意）
 ```
 
@@ -104,7 +117,7 @@ SDCC との差異を `platform.txt` とツールで吸収する必要がある�
 void setup(void)
 {
     cls();
-    print("HELLO, PC-8001!");
+    print("HELLO, CP/M!");
 }
 
 void loop(void)
