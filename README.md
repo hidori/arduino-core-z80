@@ -143,11 +143,6 @@ void loop(void)
 - [SDCC](https://sdcc.sourceforge.net/)
 - [Sduino](https://github.com/tenbaht/sduino/)
 
-## 将来の展開
-
-将来的には、MC6809 など他の CPU アーキテクチャ向けの
-Arduino Core を開発するような展開も考えられる。
-
 ## ライセンス
 
 [Apache License 2.0 with LLVM Exception](LICENSE)
