@@ -121,13 +121,6 @@ void loop(void)
 
 このコードは仕様上の使用例であり、動作確認済みではない。
 
-## ドキュメント
-
-- [SPEC.md](SPEC.md) — 設計仕様・API 仕様
-- [TODO.md](TODO.md) — 未確定事項・技術検証・開発タスク
-- [DEVELOPMENT.md](DEVELOPMENT.md) — 開発環境・手順
-- [KNOWLEDGE.md](KNOWLEDGE.md) — 技術的な一般論・公開情報の、本プロジェクト向けのまとめ
-
 ## 参考資料
 
 - [Arduino CLI Platform Specification](https://docs.arduino.cc/arduino-cli/platform-specification/)
