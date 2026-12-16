@@ -33,7 +33,7 @@ Z80 の低レベル操作とレトロ PC の BASIC に由来する
 **Status: Early Development**
 
 Generic CP/M 向けに、Arduino CLI で `setup()` / `loop()` のスケッチを
-.COM ファイルにビルドし、CP/M エミュレータで実行できるところまで実装済み。
+.COM ファイルにビルドし、MAME 上の CP/M で実行できるところまで実装済み。
 `basic.h` / `z80.h` の API と時間管理は未実装。
 
 ## 対応機種
@@ -59,15 +59,82 @@ Generic CP/M の次は、BASIC ROM を搭載した機種を優先する。
 | アセンブラ | sdasz80 |
 | アーカイバ | sdar |
 | リンカ | SDCC / sdldz80 |
+| エミュレータ | MAME（RC2014 Zed Pro ＋ RomWBW の CP/M 2.2） |
 
-### テスト
+## 使用方法
 
-`tests/cpm/` のスケッチを Arduino CLI でビルドし、
-CP/M エミュレータ [cpmulator](https://github.com/skx/cpmulator)（MIT License）で実行して、
-出力を確かめる。CP/M 本体のバイナリはリポジトリに置かない。
+リポジトリの `z80/` を Arduino IDE のスケッチブックフォルダへ手動でコピーして使う。
+現状、動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0）。
+Windows は未対応（Core のラッパーがシェルスクリプトのため）。macOS は未確認。
+
+### 1. SDCC をインストールする
+
+SDCC（`sdcc`、`sdasz80`、`sdar`、`makebin`）をインストールし、PATH を通す。
 
 ```sh
-make tools   # cpmulator を .tools/bin に入れる（Go が必要）
+sudo apt install sdcc   # Ubuntu / Debian の例
+```
+
+PATH を通さない場合は、`z80/platform.local.txt` に SDCC の場所を書く（末尾の `/` が必要）。
+
+```
+compiler.path=/opt/sdcc/bin/
+```
+
+### 2. Core をコピーする
+
+スケッチブックフォルダ（Arduino IDE の「ファイル → 基本設定」の「スケッチブックの場所」）の
+`hardware/Z80Core/z80/` に、リポジトリの `z80/` の中身をコピーする。
+
+```sh
+mkdir -p ~/Arduino/hardware/Z80Core/z80
+cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
+```
+
+コピー後、Arduino IDE を再起動する。
+
+### 3. ボードを選んでビルドする
+
+1. 「ツール → ボード → Z80 Core」から「Generic CP/M」を選ぶ。
+2. 「スケッチ → コンパイル済みバイナリをエクスポート」を実行する。
+3. スケッチフォルダの `build/Z80Core.z80.cpm/<スケッチ名>.ino.com` に .COM ファイルができる。
+
+Arduino CLI の場合：
+
+```sh
+arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォルダ>
+```
+
+### 4. MAME で実行する
+
+MAME・chdman・cpmtools をインストールし、ROM（RomWBW、AGPL-3.0）を取得してから、
+`scripts/run-cpm.sh` で .COM ファイルを実行する。
+
+```sh
+sudo apt install mame mame-tools cpmtools curl unzip   # Ubuntu / Debian の例
+make tools                                             # ROM を .tools/roms に取得する
+scripts/run-cpm.sh <スケッチのフォルダ>/build/Z80Core.z80.cpm/HelloWorld.ino.com
+```
+
+MAME のシリアル端末に `Boot Selection?` と表示されたら `C` を押す（ROM の CP/M 2.2 が起動する）。
+.COM ファイルは C: ドライブに、ファイル名の先頭 8 文字を大文字にした名前で入っている。
+
+```
+B>C:HELLOWOR
+HELLO, CP/M!
+```
+
+`scripts/run-cpm.sh` の 2 番目以降の引数は MAME にそのまま渡す。
+たとえば `-debug` を付けると MAME のデバッガ付きで起動する。
+
+## テスト
+
+`tests/cpm/` のスケッチを Arduino CLI でビルドし、MAME で実行して、
+シリアルコンソールの出力を確かめる（Python 3 が必要）。
+ROM はリポジトリ・CI に置かず、`make tools` で .gitignore 済みの `.tools/roms` に取得する。
+
+```sh
+make tools   # ROM を取得する（初回のみ）
 make test    # E2E テスト
 ```
 

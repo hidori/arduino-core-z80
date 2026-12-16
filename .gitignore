@@ -42,3 +42,6 @@ dist/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Core のローカル設定（SDCC の場所など）
+z80/platform.local.txt

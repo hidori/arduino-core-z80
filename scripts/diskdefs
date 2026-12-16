@@ -1,0 +1,16 @@
+# cpmtools 用のディスク定義（RomWBW のハードディスク・スライス）。
+#
+# RomWBW の hd512 形式の 1 スライス（8,519,680 バイト）。
+# パラメータは RomWBW 3.0.1 のパッケージに含まれる Tools/cpmtools/diskdefs の
+# wbw_hd0 と同じ。
+
+diskdef wbw_hd0
+  seclen 512
+  tracks 65
+  sectrk 256
+  blocksize 4096
+  maxdir 512
+  skew 0
+  boottrk 1
+  os 2.2
+end
