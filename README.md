@@ -5,7 +5,7 @@ Arduino IDE / Arduino CLI を使用して、Z80 搭載レトロ PC 向けの
 Arduino Core。
 
 最初のターゲットは **Generic CP/M**（CP/M 2.2 互換の Z80 機）。
-その後、NEC PC-8001・MSX・PC-8801 などへの対応も目指す。
+その後、NEC PC-8001・PC-8801 などへの対応も目指す。
 
 ## 概要
 
@@ -43,10 +43,7 @@ CP/M の BDOS を呼ぶ `bdos.h`（コンソール入出力など）を実装済
 |---|---|
 | Generic CP/M | 初期開発対象（FQBN：`Z80Core:z80:cpm`） |
 | NEC PC-8001 | 将来対応候補 |
-| MSX1 | 将来対応候補 |
 | NEC PC-8801 | 将来対応候補 |
-| SHARP X1 | 後回し |
-| SHARP MZ シリーズ | 後回し |
 
 Generic CP/M の次は、BASIC ROM を搭載した機種を優先する。
 
