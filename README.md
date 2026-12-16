@@ -121,10 +121,6 @@ Windows（コマンドプロンプト）で、スケッチブックフォルダ�
 xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
 ```
 
-OneDrive でドキュメントを同期している場合、スケッチブックフォルダは
-`%USERPROFILE%\OneDrive\Documents\Arduino` のようになる。
-Arduino IDE の「スケッチブックの場所」に表示されるフォルダを使う。
-
 コピー後、Arduino IDE を再起動する。
 
 ### 3. ボードを選んでビルドする
