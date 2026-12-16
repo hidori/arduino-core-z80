@@ -26,10 +26,15 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 
 **Status: Early Development**
 
-Generic CP/M 向けに、Arduino CLI で `setup()` / `loop()` のスケッチを
-.COM ファイルにビルドし、MAME 上の CP/M で実行できるところまで実装済み。
-CP/M の BDOS を呼ぶ `bdos.h`（コンソール入出力など）を実装済み。
-`z80.h` の API と時間管理は未実装。
+Generic CP/M 向けの実装状況：
+
+- 実装済み
+  - Arduino CLI / IDE で、`setup()` / `loop()` のスケッチを .COM ファイルにビルド
+  - MAME 上の CP/M で実行
+  - CP/M の BDOS を呼ぶ `bdos.h`（コンソール入出力など）
+- 未実装
+  - `z80.h` の API
+  - 時間管理
 
 ## 対応機種
 
@@ -62,10 +67,14 @@ git clone https://github.com/hidori/arduino-core-z80.git
 cd arduino-core-z80   # 以降、このフォルダで実行する
 ```
 
-動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0、MAME 0.264）。
-Windows は、Arduino IDE 2.3.11（CLI 1.6.0）と SDCC 4.5.0 で、ビルド（.COM の出力）まで確認済み。
-MAME での実行（`run-cpm.bat`）とテスト（`fetch-romwbw.bat`、`test-cpm.py`）は、Windows 上では未確認。
-macOS は未確認。
+動作確認の状況：
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| ビルド（.COM の出力） | 確認済み | 確認済み | 未確認 |
+| MAME での実行 | 確認済み | 未確認 | 未確認 |
+| テスト | 確認済み | 未確認 | 未確認 |
+| 確認した環境 | Arduino CLI 1.6.0<br>SDCC 4.2.0<br>MAME 0.264 | Arduino IDE 2.3.11（CLI 1.6.0）<br>SDCC 4.5.0 | |
 
 Windows では、シェルスクリプト（`xxx.sh`）の代わりに同名の `xxx.bat` を使う。
 `.bat` の処理は同名の PowerShell スクリプト（`xxx.ps1`）に書いてあり、
