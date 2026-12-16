@@ -78,15 +78,17 @@ cd arduino-core-z80   # 以降、このフォルダで実行する
 
 ### 1. SDCC をインストールする
 
-SDCC（`sdcc`、`sdasz80`、`sdar`、`makebin`）をインストールし、PATH を通す。
+SDCC（`sdcc`、`sdasz80`、`sdar`、`makebin`）をインストールし、PATH に追加する。
 
-PATH を通さない場合は、コピー先の Core の `platform.local.txt`
+PATH に追加しない場合は、コピー先の Core の `platform.local.txt`
 （`hardware/Z80Core/z80/platform.local.txt`）に SDCC の場所を書く（末尾の区切り文字が必要）。
 
 #### Linux / macOS
 
+パッケージマネージャーで SDCC をインストールする。Ubuntu / Debian の例：
+
 ```sh
-sudo apt install sdcc   # Ubuntu / Debian の例（実行場所はどこでもよい）
+sudo apt install sdcc
 ```
 
 `platform.local.txt` の例：
@@ -97,8 +99,7 @@ compiler.path=/opt/sdcc/bin/
 
 #### Windows
 
-[SDCC](https://sdcc.sourceforge.net/) の Windows 版をインストールし、
-インストーラーで PATH に追加する。
+[SDCC](https://sdcc.sourceforge.net/) の Windows 版のインストーラーでインストールし、PATH に追加する。
 
 `platform.local.txt` の例：
 
@@ -123,7 +124,7 @@ cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
 
 #### Windows
 
-コマンドプロンプトで、スケッチブックフォルダが `%USERPROFILE%\Documents\Arduino` の場合の例：
+スケッチブックフォルダが `%USERPROFILE%\Documents\Arduino` の場合の例：
 
 ```bat
 xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
@@ -143,21 +144,30 @@ arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォ�
 
 ### 4. MAME で実行する
 
-MAME と Python 3 をインストールし、ROM（RomWBW、AGPL-3.0）を取得してから、
-.COM ファイルを MAME で実行する。
+MAME と Python 3 をインストールして PATH に追加し、ROM（RomWBW、AGPL-3.0）を
+リポジトリの `.tools/roms` に取得してから、.COM ファイルを MAME で実行する。
+PATH に追加しない場合は、環境変数 `MAME`（Windows では `PYTHON` も）でコマンドを指定する。
 
 #### Linux / macOS
 
+パッケージマネージャーで MAME と Python 3 をインストールする。Ubuntu / Debian の例：
+
 ```sh
-sudo apt install mame python3 curl unzip   # Ubuntu / Debian の例
-make tools                                 # ROM をリポジトリの .tools/roms に取得する
+sudo apt install mame python3 curl unzip
+```
+
+ROM を取得し（初回のみ）、.COM ファイルを実行する。
+
+```sh
+scripts/fetch-romwbw.sh
 scripts/run-cpm.sh <スケッチのフォルダ>/build/Z80Core.z80.cpm/HelloWorld.ino.com
 ```
 
 #### Windows
 
-[MAME](https://www.mamedev.org/) と [Python 3](https://www.python.org/) をインストールし、
-`mame` と `python` を PATH に追加しておく（PATH に追加しない場合は、環境変数 `MAME` / `PYTHON` でコマンドを指定する）。
+[MAME](https://www.mamedev.org/) と [Python 3](https://www.python.org/) の Windows 版のインストーラーでインストールする。
+
+ROM を取得し（初回のみ）、.COM ファイルを実行する。
 
 ```bat
 scripts\fetch-romwbw.bat
@@ -183,17 +193,20 @@ HELLO, CP/M!
 シリアルコンソールの出力を確かめる（Python 3 が必要）。
 あわせて、Core 同梱ライブラリのサンプル（`z80/libraries/*/examples/`）がビルドできることも確かめる。
 ROM はリポジトリ・CI に置かず、.gitignore 済みの `.tools/roms` に取得する。
+Arduino CLI・MAME・Python 3 を PATH に追加しておく。
 
 ### Linux / macOS
 
+ROM を取得し（初回のみ）、テストを実行する。make を使う。
+
 ```sh
-make tools   # ROM をリポジトリの .tools/roms に取得する（初回のみ）
-make test    # E2E テスト
+make tools
+make test
 ```
 
 ### Windows
 
-make は使わない。Arduino CLI・MAME・Python 3 を PATH に追加しておく。
+ROM を取得し（初回のみ）、テストを実行する。make は使わない。
 
 ```bat
 scripts\fetch-romwbw.bat
