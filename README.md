@@ -64,6 +64,13 @@ Generic CP/M の次は、BASIC ROM を搭載した機種を優先する。
 ## 使用方法
 
 リポジトリの `z80/` を Arduino IDE のスケッチブックフォルダへ手動でコピーして使う。
+以下のコマンド例は、特に断りがない限り、リポジトリのルート
+（`Makefile` や `README.md` があるフォルダ。`git clone` で作られたフォルダ）で実行する。
+
+```sh
+git clone https://github.com/hidori/arduino-core-z80.git
+cd arduino-core-z80   # 以降、このフォルダで実行する
+```
 現状、動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0）。
 Windows は未対応（Core のラッパーがシェルスクリプトのため）。macOS は未確認。
 
@@ -72,7 +79,7 @@ Windows は未対応（Core のラッパーがシェルスクリプトのため�
 SDCC（`sdcc`、`sdasz80`、`sdar`、`makebin`）をインストールし、PATH を通す。
 
 ```sh
-sudo apt install sdcc   # Ubuntu / Debian の例
+sudo apt install sdcc   # Ubuntu / Debian の例（実行場所はどこでもよい）
 ```
 
 PATH を通さない場合は、`z80/platform.local.txt` に SDCC の場所を書く（末尾の `/` が必要）。
@@ -85,6 +92,7 @@ compiler.path=/opt/sdcc/bin/
 
 スケッチブックフォルダ（Arduino IDE の「ファイル → 基本設定」の「スケッチブックの場所」）の
 `hardware/Z80Core/z80/` に、リポジトリの `z80/` の中身をコピーする。
+スケッチブックフォルダが `~/Arduino` の場合の例（リポジトリのルートで実行する）：
 
 ```sh
 mkdir -p ~/Arduino/hardware/Z80Core/z80
@@ -99,7 +107,7 @@ cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
 2. 「スケッチ → コンパイル済みバイナリをエクスポート」を実行する。
 3. スケッチフォルダの `build/Z80Core.z80.cpm/<スケッチ名>.ino.com` に .COM ファイルができる。
 
-Arduino CLI の場合：
+Arduino CLI の場合（実行場所はどこでもよい。`<スケッチのフォルダ>` は `.ino` ファイルがあるフォルダ）：
 
 ```sh
 arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォルダ>
@@ -108,11 +116,11 @@ arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォ�
 ### 4. MAME で実行する
 
 MAME・chdman・cpmtools をインストールし、ROM（RomWBW、AGPL-3.0）を取得してから、
-`scripts/run-cpm.sh` で .COM ファイルを実行する。
+`scripts/run-cpm.sh` で .COM ファイルを実行する（リポジトリのルートで実行する）。
 
 ```sh
 sudo apt install mame mame-tools cpmtools curl unzip   # Ubuntu / Debian の例
-make tools                                             # ROM を .tools/roms に取得する
+make tools                                             # ROM をリポジトリの .tools/roms に取得する
 scripts/run-cpm.sh <スケッチのフォルダ>/build/Z80Core.z80.cpm/HelloWorld.ino.com
 ```
 
@@ -133,8 +141,10 @@ HELLO, CP/M!
 シリアルコンソールの出力を確かめる（Python 3 が必要）。
 ROM はリポジトリ・CI に置かず、`make tools` で .gitignore 済みの `.tools/roms` に取得する。
 
+リポジトリのルートで実行する。
+
 ```sh
-make tools   # ROM を取得する（初回のみ）
+make tools   # ROM をリポジトリの .tools/roms に取得する（初回のみ）
 make test    # E2E テスト
 ```
 
