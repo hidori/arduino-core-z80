@@ -8,7 +8,7 @@ Arduino Core。
 
 Arduino の API や C++ ライブラリとの完全互換は目指さず、
 Z80 の低レベル操作と、機種ごとのシステムの機能
-（CP/M の BDOS など）をそのまま使うための API を提供する。
+（CP/M の BDOS や BASIC ROM など）をそのまま使うための API を提供する。
 
 主な特徴：
 
@@ -63,7 +63,8 @@ cd arduino-core-z80   # 以降、このフォルダで実行する
 ```
 
 動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0、MAME 0.264）。
-Windows は試験対応（`.bat` と PowerShell のスクリプトを用意したが、Windows 上では未確認）。
+Windows は、Arduino IDE 2.3.11（CLI 1.6.0）と SDCC 4.5.0 で、ビルド（.COM の出力）まで確認済み。
+MAME での実行（`run-cpm.bat`）とテスト（`fetch-romwbw.bat`、`test-cpm.py`）は、Windows 上では未確認。
 macOS は未確認。
 
 Windows では、シェルスクリプト（`xxx.sh`）の代わりに同名の `xxx.bat` を使う。
