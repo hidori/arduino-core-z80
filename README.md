@@ -26,7 +26,7 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 
 **Status: Early Development**
 
-Generic CP/M 向けの実装状況：
+### 実装状況（Generic CP/M）
 
 - 実装済み
   - Arduino CLI / IDE で、`setup()` / `loop()` のスケッチを .COM ファイルにビルド
