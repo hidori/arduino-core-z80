@@ -7,10 +7,16 @@ tests/cpm/<名前>/ ごとに、スケッチを Arduino CLI でビルドし、
 
 各テストディレクトリの内容：
   <名前>.ino    スケッチ
-  expected.txt  出力に含まれるべき行の正規表現（1 行に 1 つ）
+  expected.txt  出力に含まれるべき行の正規表現（1 行に 1 つ）。
+                先頭が ! の行は、出力に含まれてはならないものの正規表現。
+  input.txt     （任意）コンソールへの入力。プログラムが READY の行を出力したら、
+                その内容を 1 文字ずつ送る（改行 LF は CR に変換する）。
   timeout       （任意）.COM の起動から打ち切りまでの秒数（既定 5）。
                 main() から戻るスケッチは、CP/M のプロンプトに戻った時点で終わる。
                 loop() が終わらないスケッチは、この秒数で打ち切る。
+
+あわせて、examples/cpm/ のサンプルスケッチがビルドできることを確認する
+（テスト名を指定したときは確認しない）。
 
 使い方：
   scripts/test-cpm.py [<名前>...]
@@ -105,7 +111,8 @@ class Console:
 
     def send(self, text):
         # 1 文字ずつ、間をあけて送る（受信側の取りこぼしを防ぐ）。
-        for ch in text.encode():
+        data = text if isinstance(text, bytes) else text.encode()
+        for ch in data:
             self.conn.sendall(bytes([ch]))
             time.sleep(0.02)
 
@@ -129,7 +136,7 @@ def make_disk(com, out, log):
     return img
 
 
-def run_mame(img, out, run_timeout, log):
+def run_mame(img, out, run_timeout, log, input_data=None):
     """MAME で CP/M を起動し、C:TEST を実行して、コンソール出力を返す。"""
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -169,6 +176,10 @@ def run_mame(img, out, run_timeout, log):
             return con.text(), "CP/M のプロンプトが出ません"
 
         con.send("C:TEST\r")
+        if input_data is not None:
+            if not con.wait_for("READY\r\n", run_timeout):
+                return con.text(), "READY が出力されません"
+            con.send(input_data)
         # プログラムが CP/M に戻るか、打ち切り時間になるまで出力を集める。
         con.wait_for("\nB>", run_timeout)
         return con.text(), None
@@ -180,15 +191,18 @@ def run_mame(img, out, run_timeout, log):
 
 
 def check(output, expected_file):
-    missing = []
+    errors = []
     with open(expected_file, encoding="utf-8") as f:
         for line in f:
             pattern = line.rstrip("\n")
             if not pattern:
                 continue
-            if not re.search(pattern, output, re.MULTILINE):
-                missing.append(pattern)
-    return missing
+            if pattern.startswith("!"):
+                if re.search(pattern[1:], output, re.MULTILINE):
+                    errors.append("unexpected: " + pattern[1:])
+            elif not re.search(pattern, output, re.MULTILINE):
+                errors.append("not found: " + pattern)
+    return errors
 
 
 def run_test(name, work, env):
@@ -213,7 +227,13 @@ def run_test(name, work, env):
         with open(tf) as f:
             run_timeout = int(f.read().strip())
 
-    output, error = run_mame(img, out, run_timeout, log)
+    input_data = None
+    inf = os.path.join(src, "input.txt")
+    if os.path.exists(inf):
+        with open(inf, "rb") as f:
+            input_data = f.read().replace(b"\r\n", b"\r").replace(b"\n", b"\r")
+
+    output, error = run_mame(img, out, run_timeout, log, input_data)
     if output is not None:
         with open(os.path.join(out, "output.txt"), "w", encoding="utf-8") as f:
             f.write(output)
@@ -222,7 +242,7 @@ def run_test(name, work, env):
 
     missing = check(output, os.path.join(src, "expected.txt"))
     if missing:
-        detail = "".join("  not found: %s\n" % m for m in missing)
+        detail = "".join("  %s\n" % m for m in missing)
         detail += "  --- output ---\n" + "".join("  | %s\n" % l for l in output.splitlines()[-20:])
         return "出力が一致しません\n" + detail
     return None
@@ -264,6 +284,23 @@ def main(argv):
             failed.append(name)
         else:
             print("PASS: %s" % name, flush=True)
+
+    if not argv:
+        examples = os.path.join(ROOT, "examples", "cpm")
+        for name in sorted(os.listdir(examples)):
+            label = "examples/cpm/" + name
+            names.append(label)
+            print("=== %s（ビルドのみ）" % label, flush=True)
+            out = os.path.join(work, "examples", name)
+            shutil.rmtree(out, ignore_errors=True)
+            os.makedirs(out)
+            log = os.path.join(out, "test.log")
+            cmd = [ARDUINO_CLI, "compile", "-b", FQBN, "--build-path", os.path.join(out, "build")]
+            if run(cmd + ARDUINO_CLI_FLAGS + [os.path.join(examples, name)], log, env=env):
+                print("PASS: %s" % label, flush=True)
+            else:
+                print("FAIL: %s: ビルド失敗（%s）" % (label, log), flush=True)
+                failed.append(label)
 
     print()
     print("passed: %d, failed: %d" % (len(names) - len(failed), len(failed)))

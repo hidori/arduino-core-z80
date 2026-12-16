@@ -13,8 +13,8 @@ Arduino Core。
 Z80 搭載レトロ PC で利用できるようにすることを目的とする。
 
 Arduino の API や C++ ライブラリとの完全互換は目指さず、
-Z80 の低レベル操作とレトロ PC の BASIC に由来する
-シンプルな API を提供する。
+Z80 の低レベル操作と、機種ごとのシステムの機能
+（CP/M の BDOS など）をそのまま使うための API を提供する。
 
 主な特徴：
 
@@ -25,7 +25,7 @@ Z80 の低レベル操作とレトロ PC の BASIC に由来する
 - ユーザー定義の `main()` にも対応
 - メモリ・I/O ポートの直接操作
 - レジスタを指定した ROM ルーチンの呼び出し
-- BASIC 風のテキスト入出力 API
+- 機種ごとのシステムの機能を呼ぶヘッダー（Generic CP/M では `bdos.h`）
 - 機種別 Variant によるハードウェア対応
 
 ## 開発状況
@@ -34,7 +34,8 @@ Z80 の低レベル操作とレトロ PC の BASIC に由来する
 
 Generic CP/M 向けに、Arduino CLI で `setup()` / `loop()` のスケッチを
 .COM ファイルにビルドし、MAME 上の CP/M で実行できるところまで実装済み。
-`basic.h` / `z80.h` の API と時間管理は未実装。
+CP/M の BDOS を呼ぶ `bdos.h`（コンソール入出力など）を実装済み。
+`z80.h` の API と時間管理は未実装。
 
 ## 対応機種
 
@@ -173,6 +174,7 @@ HELLO, CP/M!
 
 `tests/cpm/` のスケッチを Arduino CLI でビルドし、MAME で実行して、
 シリアルコンソールの出力を確かめる（Python 3 が必要）。
+あわせて、`examples/cpm/` のサンプルがビルドできることも確かめる。
 ROM はリポジトリ・CI に置かず、`make tools` で .gitignore 済みの `.tools/roms` に取得する。
 
 リポジトリのルートで実行する。
@@ -206,7 +208,7 @@ Z80Core/z80/
 ├── keywords.txt        IDE のシンタックスハイライト（任意）
 ├── cores/z80/          Core（スタートアップ、デフォルト main()、z80.h 等）
 ├── tools/              SDCC を Arduino CLI から呼ぶためのラッパー
-├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ等）
+├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ、bdos.h）
 └── libraries/          同梱ライブラリ（任意）
 ```
 
@@ -217,7 +219,7 @@ Z80Core/z80/
 | `platform.txt` | SDCC によるコンパイル・アセンブル・アーカイブ・リンク、プリプロセス、実行形式変換、サイズ表示、アップロードのレシピ |
 | `boards.txt` | ボード名、Core / Variant の指定、ロードアドレス等のビルドパラメータ、最大サイズ |
 | `cores/z80/` | `Arduino.h`（スケッチに自動インクルードされる）、スタートアップコード、デフォルト `main()`、`z80.h` の実装 |
-| `variants/<機種>/` | `basic.h` の実装、時間管理の機種依存部分、機種固有ヘッダー、メモリマップ定義 |
+| `variants/<機種>/` | 機種固有ヘッダー（Generic CP/M では `bdos.h`）とその実装、時間管理の機種依存部分、メモリマップ定義 |
 | 変換ツール | SDCC の出力（Intel HEX）から `.hex` / `.bin` を生成（初期目標） |
 | パッケージインデックス | Boards Manager 用の `package_<vendor>_index.json` と SDCC 等のツール配布 |
 
@@ -227,30 +229,46 @@ SDCC との差異を `platform.txt` とツールで吸収する必要がある�
 
 ## サンプル
 
-以下は実装予定の API を用いたスケッチの例。
+サンプルスケッチは `examples/` にある。
+
+| スケッチ | 内容 |
+|---|---|
+| [`examples/cpm/HelloWorld`](examples/cpm/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
 
 ```c
-#include <basic.h>
+#include <bdos.h>
 
 void setup(void)
 {
-    cls();
-    print("HELLO, CP/M!");
+    c_writestr("HELLO, CP/M!\r\n$");
+    p_termcpm();
 }
 
 void loop(void)
 {
-    char c = inkey();
-
-    if (c != 0) {
-        putch(c);
-    }
-
-    delay(10);
 }
 ```
 
-このコードは仕様上の使用例であり、動作確認済みではない。
+### bdos.h（Generic CP/M）
+
+CP/M 2.2 の BDOS を呼ぶ関数。関数名は BDOS の機能の略称を小文字にしたもの。
+詳しくは [`z80/variants/cpm/bdos.h`](z80/variants/cpm/bdos.h) のコメントを参照。
+
+| 関数 | BDOS 機能 | 内容 |
+|---|---|---|
+| `unsigned int bdos(unsigned char func, unsigned int de)` | 任意 | 機能 func を DE = de で呼び、HL を返す |
+| `void p_termcpm(void)` | 0 | プログラムを終了して CP/M に戻る |
+| `char c_read(void)` | 1 | コンソールから 1 文字入力（エコーあり） |
+| `void c_write(char c)` | 2 | コンソールに 1 文字出力 |
+| `char c_rawio(unsigned char e)` | 6 | 直接入出力（e = 0xFF で入力。入力がなければ 0） |
+| `void c_writestr(const char *s)` | 9 | `$` で終わる文字列を出力 |
+| `void c_readstr(unsigned char *buf)` | 10 | 1 行入力（buf[0] に最大文字数、buf[1] に入力文字数） |
+| `unsigned char c_stat(void)` | 11 | 入力があれば 0 以外 |
+| `unsigned int s_bdosver(void)` | 12 | バージョン番号（CP/M 2.2 は 0x0022） |
+
+`main()` や `loop()` から戻らずに CP/M に戻るときは `p_termcpm()` を呼ぶ。
+コマンド行の引数（0080h 以降）は、`z80.h`（未実装）の `peek` で読む想定。
+それまではポインタで直接読む（例：`*(unsigned char *)0x80` が文字数、0081h 以降が文字列）。
 
 ## 参考資料
 
