@@ -115,11 +115,11 @@ arduino-cli compile -b Z80Core:z80:cpm --export-binaries <スケッチのフォ�
 
 ### 4. MAME で実行する
 
-MAME・chdman・cpmtools をインストールし、ROM（RomWBW、AGPL-3.0）を取得してから、
+MAME と Python 3 をインストールし、ROM（RomWBW、AGPL-3.0）を取得してから、
 `scripts/run-cpm.sh` で .COM ファイルを実行する（リポジトリのルートで実行する）。
 
 ```sh
-sudo apt install mame mame-tools cpmtools curl unzip   # Ubuntu / Debian の例
+sudo apt install mame python3 curl unzip   # Ubuntu / Debian の例
 make tools                                             # ROM をリポジトリの .tools/roms に取得する
 scripts/run-cpm.sh <スケッチのフォルダ>/build/Z80Core.z80.cpm/HelloWorld.ino.com
 ```

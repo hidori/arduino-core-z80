@@ -14,9 +14,10 @@
 # CP/M 上のファイル名は、.COM ファイル名の先頭 8 文字（拡張子を除く）を大文字にしたもの。
 # 例：HelloWorld.ino.com → HELLOWOR.COM
 #
+# 必要なツール：MAME、Python 3
+#
 # 環境変数：
 #   MAME          MAME のコマンド（既定 mame、PATH になければ /usr/games/mame）
-#   CHDMAN        chdman のコマンド（既定 chdman）
 #   MAME_ROM_DIR  MAME の ROM ディレクトリ（既定 .tools/roms。make tools で用意する）
 
 set -eu
@@ -41,7 +42,6 @@ if [ -z "${MAME:-}" ]; then
 		MAME=/usr/games/mame
 	fi
 fi
-CHDMAN=${CHDMAN:-chdman}
 MAME_ROM_DIR=${MAME_ROM_DIR:-$root/.tools/roms}
 
 # CP/M のファイル名（8.3 形式）
@@ -51,22 +51,15 @@ name=$(echo "${base%%.*}" | cut -c1-8 | tr '[:lower:]' '[:upper:]')
 work=$root/build/run-cpm
 rm -rf "$work"
 mkdir -p "$work"
-cp "$root/scripts/diskdefs" "$work/diskdefs"
 cp "$com" "$work/$name.COM"
 
-# RomWBW のハードディスク・スライス 1 つ分（scripts/diskdefs の wbw_hd0）
-(
-	cd "$work"
-	mkfs.cpm -f wbw_hd0 disk.img
-	truncate -s 8519680 disk.img
-	cpmcp -f wbw_hd0 disk.img "$name.COM" 0:
-	"$CHDMAN" createhd -i disk.img -o disk.chd -c none >/dev/null
-)
+# RomWBW のハードディスク・スライス 1 つ分のイメージを作る。
+python3 "$root/scripts/mkdisk.py" "$work/disk.img" "$work/$name.COM"
 
 echo "CP/M 上のファイル：C:$name.COM"
 exec "$MAME" rc2014zedp \
 	-rompath "$MAME_ROM_DIR" \
-	-bus:5 cf -hard "$work/disk.chd" \
+	-bus:5 cf -hard "$work/disk.img" \
 	-bus:4:sio:rs232a terminal \
 	-skip_gameinfo \
 	"$@"

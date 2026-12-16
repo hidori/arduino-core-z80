@@ -19,10 +19,10 @@ tests/cpm/<名前>/ ごとに、スケッチを Arduino CLI でビルドし、
   ARDUINO_CLI        Arduino CLI のコマンド（既定 arduino-cli）
   ARDUINO_CLI_FLAGS  arduino-cli compile に追加で渡すオプション（空白区切り）
   MAME               MAME のコマンド（既定 mame、PATH になければ /usr/games/mame）
-  CHDMAN             chdman のコマンド（既定 chdman）
   MAME_ROM_DIR       MAME の ROM ディレクトリ（既定 .tools/roms。make tools で用意する）
 
-必要なツール：arduino-cli、SDCC、MAME、chdman、cpmtools（mkfs.cpm、cpmcp）
+必要なツール：arduino-cli、SDCC、MAME、Python 3
+（Windows では make を使わず、python scripts\test-cpm.py で実行する）
 """
 
 import os
@@ -34,13 +34,11 @@ import subprocess
 import sys
 import time
 
+import mkdisk
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FQBN = "Z80Core:z80:cpm"
 MACHINE = "rc2014zedp"
-
-# RomWBW のハードディスク・スライス 1 つ分（scripts/diskdefs の wbw_hd0）
-DISK_FORMAT = "wbw_hd0"
-DISK_SIZE = 8519680
 
 # 起動から CP/M のプロンプトが出るまでの上限（秒）
 BOOT_TIMEOUT = 60
@@ -61,9 +59,8 @@ def find_tool(env, name, fallbacks=()):
 
 
 ARDUINO_CLI = find_tool("ARDUINO_CLI", "arduino-cli")
-ARDUINO_CLI_FLAGS = shlex.split(os.environ.get("ARDUINO_CLI_FLAGS", ""))
+ARDUINO_CLI_FLAGS = shlex.split(os.environ.get("ARDUINO_CLI_FLAGS", ""), posix=(os.name != "nt"))
 MAME = find_tool("MAME", "mame", ["/usr/games/mame"])
-CHDMAN = find_tool("CHDMAN", "chdman")
 MAME_ROM_DIR = os.environ.get("MAME_ROM_DIR") or os.path.join(ROOT, ".tools", "roms")
 
 
@@ -117,25 +114,22 @@ class Console:
 
 
 def make_disk(com, out, log):
-    """.COM を TEST.COM として入れた CF カードのイメージ（CHD）を作る。"""
+    """.COM を TEST.COM として入れた CF カードのイメージを作る。"""
     img = os.path.join(out, "disk.img")
-    chd = os.path.join(out, "disk.chd")
-    env = dict(os.environ)
-    # cpmtools はカレントディレクトリの diskdefs を読む。
-    shutil.copy(os.path.join(ROOT, "scripts", "diskdefs"), os.path.join(out, "diskdefs"))
-    shutil.copy(com, os.path.join(out, "TEST.COM"))
-    if not run(["mkfs.cpm", "-f", DISK_FORMAT, img], log, cwd=out, env=env):
+    test_com = os.path.join(out, "TEST.COM")
+    shutil.copy(com, test_com)
+    try:
+        image = mkdisk.make_image([test_com])
+    except (OSError, ValueError) as e:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("mkdisk: %s\n" % e)
         return None
-    with open(img, "r+b") as f:
-        f.truncate(DISK_SIZE)
-    if not run(["cpmcp", "-f", DISK_FORMAT, img, "TEST.COM", "0:"], log, cwd=out, env=env):
-        return None
-    if not run([CHDMAN, "createhd", "-i", img, "-o", chd, "-c", "none", "-f"], log, cwd=out):
-        return None
-    return chd
+    with open(img, "wb") as f:
+        f.write(image)
+    return img
 
 
-def run_mame(chd, out, run_timeout, log):
+def run_mame(img, out, run_timeout, log):
     """MAME で CP/M を起動し、C:TEST を実行して、コンソール出力を返す。"""
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -147,7 +141,7 @@ def run_mame(chd, out, run_timeout, log):
     cmd = [
         MAME, MACHINE,
         "-rompath", MAME_ROM_DIR,
-        "-bus:5", "cf", "-hard", chd,
+        "-bus:5", "cf", "-hard", img,
         "-bus:4:sio:rs232a", "null_modem",
         "-bitb", "socket.127.0.0.1:%d" % port,
         "-video", "none", "-sound", "none",
@@ -209,8 +203,8 @@ def run_test(name, work, env):
         return "ビルド失敗（%s）" % log
     com = os.path.join(build, name + ".ino.com")
 
-    chd = make_disk(com, out, log)
-    if chd is None:
+    img = make_disk(com, out, log)
+    if img is None:
         return "ディスクイメージの作成に失敗（%s）" % log
 
     run_timeout = DEFAULT_RUN_TIMEOUT
@@ -219,7 +213,7 @@ def run_test(name, work, env):
         with open(tf) as f:
             run_timeout = int(f.read().strip())
 
-    output, error = run_mame(chd, out, run_timeout, log)
+    output, error = run_mame(img, out, run_timeout, log)
     if output is not None:
         with open(os.path.join(out, "output.txt"), "w", encoding="utf-8") as f:
             f.write(output)
@@ -248,10 +242,16 @@ def main(argv):
     sketchbook = os.path.join(work, "sketchbook")
     hw = os.path.join(sketchbook, "hardware", "Z80Core")
     os.makedirs(hw, exist_ok=True)
-    link = os.path.join(hw, "z80")
-    if os.path.islink(link):
-        os.remove(link)
-    os.symlink(os.path.join(ROOT, "z80"), link)
+    core = os.path.join(hw, "z80")
+    if os.path.islink(core):
+        os.remove(core)
+    elif os.path.isdir(core):
+        shutil.rmtree(core)
+    if os.name == "nt":
+        # Windows ではシンボリックリンクの作成に権限が要るため、コピーする。
+        shutil.copytree(os.path.join(ROOT, "z80"), core)
+    else:
+        os.symlink(os.path.join(ROOT, "z80"), core)
     env = dict(os.environ, ARDUINO_DIRECTORIES_USER=sketchbook)
 
     names = argv or sorted(os.listdir(os.path.join(ROOT, "tests", "cpm")))

@@ -19,7 +19,7 @@ export MAME_ROM_DIR
 .PHONY: deploy tools test
 
 # テストに使う ROM（RomWBW、AGPL-3.0）を $(MAME_ROM_DIR) に取得する。
-# MAME・chdman・cpmtools・Python 3 は別途インストールしておく。
+# MAME・Python 3 は別途インストールしておく。
 tools:
 	scripts/fetch-romwbw.sh "$(MAME_ROM_DIR)"
 
