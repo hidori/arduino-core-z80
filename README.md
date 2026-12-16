@@ -36,6 +36,15 @@ Generic CP/M 向けの実装状況：
   - `z80.h` の API
   - 時間管理
 
+### 動作確認の状況
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| ビルド（.COM の出力） | 確認済み | 確認済み | 未確認 |
+| MAME での実行 | 確認済み | 未確認 | 未確認 |
+| テスト | 確認済み | 未確認 | 未確認 |
+| 確認した環境 | Arduino CLI 1.6.0<br>SDCC 4.2.0<br>MAME 0.264 | Arduino IDE 2.3.11（CLI 1.6.0）<br>SDCC 4.5.0 | |
+
 ## 対応機種
 
 | 機種 | 状態 |
@@ -66,15 +75,6 @@ Generic CP/M 向けの実装状況：
 git clone https://github.com/hidori/arduino-core-z80.git
 cd arduino-core-z80   # 以降、このフォルダで実行する
 ```
-
-動作確認の状況：
-
-| | Linux | Windows | macOS |
-|---|---|---|---|
-| ビルド（.COM の出力） | 確認済み | 確認済み | 未確認 |
-| MAME での実行 | 確認済み | 未確認 | 未確認 |
-| テスト | 確認済み | 未確認 | 未確認 |
-| 確認した環境 | Arduino CLI 1.6.0<br>SDCC 4.2.0<br>MAME 0.264 | Arduino IDE 2.3.11（CLI 1.6.0）<br>SDCC 4.5.0 | |
 
 Windows では、シェルスクリプト（`xxx.sh`）の代わりに同名の `xxx.bat` を使う。
 `.bat` の処理は同名の PowerShell スクリプト（`xxx.ps1`）に書いてあり、
