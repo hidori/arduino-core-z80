@@ -15,7 +15,8 @@ tests/cpm/<名前>/ ごとに、スケッチを Arduino CLI でビルドし、
                 main() から戻るスケッチは、CP/M のプロンプトに戻った時点で終わる。
                 loop() が終わらないスケッチは、この秒数で打ち切る。
 
-あわせて、examples/cpm/ のサンプルスケッチがビルドできることを確認する
+あわせて、Core 同梱ライブラリのサンプル（z80/libraries/*/examples/）が
+ビルドできることを確認する
 （テスト名を指定したときは確認しない）。
 
 使い方：
@@ -286,12 +287,18 @@ def main(argv):
             print("PASS: %s" % name, flush=True)
 
     if not argv:
-        examples = os.path.join(ROOT, "examples", "cpm")
-        for name in sorted(os.listdir(examples)):
-            label = "examples/cpm/" + name
+        libraries = os.path.join(ROOT, "z80", "libraries")
+        for lib, name in sorted(
+            (lib, name)
+            for lib in os.listdir(libraries)
+            if os.path.isdir(os.path.join(libraries, lib, "examples"))
+            for name in os.listdir(os.path.join(libraries, lib, "examples"))
+        ):
+            examples = os.path.join(libraries, lib, "examples")
+            label = "%s/examples/%s" % (lib, name)
             names.append(label)
             print("=== %s（ビルドのみ）" % label, flush=True)
-            out = os.path.join(work, "examples", name)
+            out = os.path.join(work, "examples", lib, name)
             shutil.rmtree(out, ignore_errors=True)
             os.makedirs(out)
             log = os.path.join(out, "test.log")

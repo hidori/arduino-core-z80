@@ -174,7 +174,7 @@ HELLO, CP/M!
 
 `tests/cpm/` のスケッチを Arduino CLI でビルドし、MAME で実行して、
 シリアルコンソールの出力を確かめる（Python 3 が必要）。
-あわせて、`examples/cpm/` のサンプルがビルドできることも確かめる。
+あわせて、Core 同梱ライブラリのサンプル（`z80/libraries/*/examples/`）がビルドできることも確かめる。
 ROM はリポジトリ・CI に置かず、`make tools` で .gitignore 済みの `.tools/roms` に取得する。
 
 リポジトリのルートで実行する。
@@ -208,8 +208,8 @@ Z80Core/z80/
 ├── keywords.txt        IDE のシンタックスハイライト（任意）
 ├── cores/z80/          Core（スタートアップ、デフォルト main()、z80.h 等）
 ├── tools/              SDCC を Arduino CLI から呼ぶためのラッパー
-├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ、bdos.h）
-└── libraries/          同梱ライブラリ（任意）
+├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ）
+└── libraries/          同梱ライブラリ（BDOS：CP/M の BDOS を呼ぶ bdos.h とサンプル）
 ```
 
 主な構成要素：
@@ -219,7 +219,8 @@ Z80Core/z80/
 | `platform.txt` | SDCC によるコンパイル・アセンブル・アーカイブ・リンク、プリプロセス、実行形式変換、サイズ表示、アップロードのレシピ |
 | `boards.txt` | ボード名、Core / Variant の指定、ロードアドレス等のビルドパラメータ、最大サイズ |
 | `cores/z80/` | `Arduino.h`（スケッチに自動インクルードされる）、スタートアップコード、デフォルト `main()`、`z80.h` の実装 |
-| `variants/<機種>/` | 機種固有ヘッダー（Generic CP/M では `bdos.h`）とその実装、時間管理の機種依存部分、メモリマップ定義 |
+| `variants/<機種>/` | スタートアップコード、時間管理の機種依存部分、メモリマップ定義 |
+| `libraries/` | 機種のシステムの機能を呼ぶライブラリ（Generic CP/M では `BDOS`）とそのサンプル |
 | 変換ツール | SDCC の出力（Intel HEX）から `.hex` / `.bin` を生成（初期目標） |
 | パッケージインデックス | Boards Manager 用の `package_<vendor>_index.json` と SDCC 等のツール配布 |
 
@@ -229,11 +230,12 @@ SDCC との差異を `platform.txt` とツールで吸収する必要がある�
 
 ## サンプル
 
-サンプルスケッチは `examples/` にある。
+サンプルスケッチは、Core 同梱ライブラリの `examples/` にある。
+Arduino IDE では、Z80 Core のボードを選んでいるときに「ファイル → スケッチ例」から開ける。
 
 | スケッチ | 内容 |
 |---|---|
-| [`examples/cpm/HelloWorld`](examples/cpm/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
+| [`BDOS/HelloWorld`](z80/libraries/BDOS/examples/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
 
 ```c
 #include <bdos.h>
@@ -249,10 +251,12 @@ void loop(void)
 }
 ```
 
-### bdos.h（Generic CP/M）
+### BDOS ライブラリ（bdos.h、Generic CP/M）
 
 CP/M 2.2 の BDOS を呼ぶ関数。関数名は BDOS の機能の略称を小文字にしたもの。
-詳しくは [`z80/variants/cpm/bdos.h`](z80/variants/cpm/bdos.h) のコメントを参照。
+詳しくは [`z80/libraries/BDOS/src/bdos.h`](z80/libraries/BDOS/src/bdos.h) のコメントを参照。
+Core に同梱しているので、インストールは不要（`#include <bdos.h>` で使える）。
+スケッチで使わない関数は .COM に含まれない。
 
 | 関数 | BDOS 機能 | 内容 |
 |---|---|---|
