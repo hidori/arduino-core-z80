@@ -10,6 +10,8 @@ version=0.0.1
 # 空なら PATH から探す。platform.local.txt で上書きできる。
 compiler.path=
 compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
+# Windows では sdcc.bat（処理は sdcc.ps1）を使う。
+compiler.wrapper.windows="{runtime.platform.path}/tools/sdcc.bat"
 
 compiler.c.flags=-mz80 --std-sdcc11
 compiler.c.extra_flags=
@@ -32,7 +34,7 @@ recipe.hooks.linking.prelink.1.pattern={compiler.wrapper} as "--bin={compiler.pa
 recipe.c.combine.pattern={compiler.wrapper} link "--bin={compiler.path}" {compiler.ldflags} {build.ldflags} "{build.path}/crt0.rel" {object_files} "{archive_file_path}" -o "{build.path}/{build.project_name}.ihx"
 
 # 実行形式への変換
-recipe.objcopy.hex.pattern=cp "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.hex"
+recipe.objcopy.hex.pattern={compiler.wrapper} hex "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.hex"
 recipe.objcopy.bin.pattern={compiler.wrapper} {build.output_format} "--bin={compiler.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.{build.output_ext}"
 
 # --export-binaries で保存するファイル

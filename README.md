@@ -71,8 +71,14 @@ Generic CP/M の次は、BASIC ROM を搭載した機種を優先する。
 git clone https://github.com/hidori/arduino-core-z80.git
 cd arduino-core-z80   # 以降、このフォルダで実行する
 ```
-現状、動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0）。
-Windows は未対応（Core のラッパーがシェルスクリプトのため）。macOS は未確認。
+
+動作を確認しているのは Linux のみ（Arduino CLI 1.6.0、SDCC 4.2.0、MAME 0.264）。
+Windows は試験対応（`.bat` と PowerShell のスクリプトを用意したが、Windows 上では未確認）。
+macOS は未確認。
+
+Windows では、シェルスクリプト（`xxx.sh`）の代わりに同名の `xxx.bat` を使う。
+`.bat` の処理は同名の PowerShell スクリプト（`xxx.ps1`）に書いてあり、
+Windows に標準で入っている PowerShell で動く。
 
 ### 1. SDCC をインストールする
 
@@ -82,10 +88,20 @@ SDCC（`sdcc`、`sdasz80`、`sdar`、`makebin`）をインストールし、PATH
 sudo apt install sdcc   # Ubuntu / Debian の例（実行場所はどこでもよい）
 ```
 
-PATH を通さない場合は、`z80/platform.local.txt` に SDCC の場所を書く（末尾の `/` が必要）。
+Windows では、[SDCC](https://sdcc.sourceforge.net/) の Windows 版をインストールし、
+インストーラーで PATH に追加する。
+
+PATH を通さない場合は、コピー先の Core の `platform.local.txt`
+（`hardware/Z80Core/z80/platform.local.txt`）に SDCC の場所を書く（末尾の区切り文字が必要）。
 
 ```
 compiler.path=/opt/sdcc/bin/
+```
+
+Windows の例：
+
+```
+compiler.path=C:/Program Files/SDCC/bin/
 ```
 
 ### 2. Core をコピーする
@@ -98,6 +114,16 @@ compiler.path=/opt/sdcc/bin/
 mkdir -p ~/Arduino/hardware/Z80Core/z80
 cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
 ```
+
+Windows（コマンドプロンプト）で、スケッチブックフォルダが `%USERPROFILE%\Documents\Arduino` の場合の例：
+
+```bat
+xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
+```
+
+OneDrive でドキュメントを同期している場合、スケッチブックフォルダは
+`%USERPROFILE%\OneDrive\Documents\Arduino` のようになる。
+Arduino IDE の「スケッチブックの場所」に表示されるフォルダを使う。
 
 コピー後、Arduino IDE を再起動する。
 
@@ -120,8 +146,16 @@ MAME と Python 3 をインストールし、ROM（RomWBW、AGPL-3.0）を取得
 
 ```sh
 sudo apt install mame python3 curl unzip   # Ubuntu / Debian の例
-make tools                                             # ROM をリポジトリの .tools/roms に取得する
+make tools                                 # ROM をリポジトリの .tools/roms に取得する
 scripts/run-cpm.sh <スケッチのフォルダ>/build/Z80Core.z80.cpm/HelloWorld.ino.com
+```
+
+Windows では、[MAME](https://www.mamedev.org/) と [Python 3](https://www.python.org/) をインストールし、
+`mame` と `python` を PATH に追加しておく（PATH に追加しない場合は、環境変数 `MAME` / `PYTHON` でコマンドを指定する）。
+
+```bat
+scripts\fetch-romwbw.bat
+scripts\run-cpm.bat <スケッチのフォルダ>\build\Z80Core.z80.cpm\HelloWorld.ino.com
 ```
 
 MAME のシリアル端末に `Boot Selection?` と表示されたら `C` を押す（ROM の CP/M 2.2 が起動する）。
@@ -132,7 +166,7 @@ B>C:HELLOWOR
 HELLO, CP/M!
 ```
 
-`scripts/run-cpm.sh` の 2 番目以降の引数は MAME にそのまま渡す。
+`scripts/run-cpm.sh`（`scripts\run-cpm.bat`）の 2 番目以降の引数は MAME にそのまま渡す。
 たとえば `-debug` を付けると MAME のデバッガ付きで起動する。
 
 ## テスト
@@ -146,6 +180,13 @@ ROM はリポジトリ・CI に置かず、`make tools` で .gitignore 済みの
 ```sh
 make tools   # ROM をリポジトリの .tools/roms に取得する（初回のみ）
 make test    # E2E テスト
+```
+
+Windows では make を使わず、次のように実行する（Arduino CLI・MAME・Python 3 を PATH に追加しておく）。
+
+```bat
+scripts\fetch-romwbw.bat
+python scripts\test-cpm.py
 ```
 
 ## 構成

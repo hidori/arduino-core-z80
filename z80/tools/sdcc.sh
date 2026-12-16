@@ -11,6 +11,7 @@
 #   sdcc.sh as   --bin=<DIR> <ソース> <オブジェクト>
 #   sdcc.sh link --bin=<DIR> <sdcc オプション...> <入力...> -o <出力 .ihx>
 #   sdcc.sh com  --bin=<DIR> <入力 .ihx> <出力 .com>
+#   sdcc.sh hex  <入力 .ihx> <出力 .hex>
 #   sdcc.sh size <ファイル>
 #
 # <DIR> は SDCC の実行ファイルがあるディレクトリ（末尾の / を含む）。
@@ -57,8 +58,17 @@ cc | pp)
 			prev=
 			continue
 		fi
-		if [ "$a" = "-o" ]; then
-			prev=-o
+		if [ "$prev" = "-MF" ]; then
+			prev=
+			continue
+		fi
+		if [ "$a" = "-o" ] || [ "$a" = "-MF" ]; then
+			prev=$a
+			continue
+		fi
+		# Arduino CLI がライブラリ検出時に付ける依存ファイル出力（-MMD -MF <file>）は、
+		# SDCC ではカレントディレクトリに .d を作ってしまうため、渡さない。
+		if [ "$a" = "-MMD" ]; then
 			continue
 		fi
 		case "$a" in
@@ -115,6 +125,10 @@ com)
 	[ $# -eq 2 ] || die "com の引数が不正です"
 	# 0100h 以降を切り出す（CP/M の .COM は TPA の先頭 0100h にロードされる）。
 	"${bin}makebin" -s 65536 -p -o 0x100 "$1" "$2"
+	;;
+hex)
+	[ $# -eq 2 ] || die "hex の引数が不正です"
+	cp "$1" "$2"
 	;;
 size)
 	[ $# -eq 1 ] || die "size の引数が不正です"
