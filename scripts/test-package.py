@@ -254,6 +254,10 @@ class Tester:
                    ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=index_url)
         for name in ("NO_PROXY", "no_proxy"):
             env[name] = ",".join(filter(None, [env.get(name), "127.0.0.1", "localhost"]))
+        if sys.platform == "darwin":
+            # ターミナルと同じ文字コードにする。macOS の sh（bash 3.2）は、このとき「$name（」のように
+            # 変数名のすぐ後にある日本語を、変数名の一部として扱う
+            env["LC_ALL"] = "en_US.UTF-8"
         self.env = env
         self.errors = 0
 
@@ -454,8 +458,10 @@ def main():
             make_local_index(args.files, work)
             serve(os.path.join(work, "www"))
             t.run(["core", "update-index"], "update-index")
-            t.run(["core", "install", "--run-post-install", "%s@%s" % (CORE, OLD_VERSION)],
-                  "install", timeout=1800)
+            output = t.run(["core", "install", "--run-post-install", "%s@%s" % (CORE, OLD_VERSION)],
+                           "install", timeout=1800)
+            if "WARNING" in output:
+                raise Failure("post_install が失敗しました\n" + output[-3000:])
             if not t.has_tools():
                 raise Failure("インストールのときに、ツールがダウンロードされませんでした")
             t.remove_tools()

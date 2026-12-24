@@ -85,8 +85,8 @@ while read -r _ _ package hash url; do
 	echo "download: $package"
 	# Authorization：Homebrew の配布元（GitHub Packages）が求める、だれでも同じ値
 	curl -fsSL --retry 3 --connect-timeout 30 -H "Authorization: Bearer QQ==" \
-		-o "$tmp/dl/$name" "$url" || die "ダウンロードできませんでした: $package（$url）"
-	[ "$(sha256 "$tmp/dl/$name")" = "$hash" ] || die "SHA256 が一致しません: $package（$url）"
+		-o "$tmp/dl/$name" "$url" || die "ダウンロードできませんでした: ${package}（${url}）"
+	[ "$(sha256 "$tmp/dl/$name")" = "$hash" ] || die "SHA256 が一致しません: ${package}（${url}）"
 	tar -xzf "$tmp/dl/$name" -C "$new/Cellar"
 	rm "$tmp/dl/$name"
 	[ -d "$new/Cellar/$package" ] || die "展開したフォルダがありません: $package"
@@ -208,4 +208,4 @@ if [ -e "$deps" ]; then
 	mv "$deps" "$tmp/old"
 fi
 mv "$new" "$deps"
-echo "installed: $deps（$tools）"
+echo "installed: ${deps}（${tools}）"

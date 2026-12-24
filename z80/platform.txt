@@ -4,7 +4,7 @@
 # https://docs.arduino.cc/arduino-cli/platform-specification/
 
 name=Z80 Core
-version=0.0.2
+version=0.0.3
 
 # SDCC の実行ファイルがあるディレクトリ（末尾に / を付ける）。
 # 空なら PATH から探す。platform.local.txt で上書きできる。

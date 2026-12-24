@@ -197,7 +197,7 @@ elf)
 		[ ! -f "$rom_dir/rc2014pro/cpm22-systrack.bin" ]; then
 		echo "RC2014 の ROM と CP/M のシステムトラックを取得します: $rom_dir"
 		sh "$tools/fetch-rc2014.sh" "$rom_dir" ||
-			echo "sdcc.sh: 警告: ROM の取得に失敗しました: $rom_dir（書き込みのときに、もう一度取得します）" >&2
+			echo "sdcc.sh: 警告: ROM の取得に失敗しました: ${rom_dir}（書き込みのときに、もう一度取得します）" >&2
 	fi
 	python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
 	if ! command -v "$python" >/dev/null 2>&1; then

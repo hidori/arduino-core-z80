@@ -48,7 +48,7 @@ TOOLS_FILES = ["tools.txt", "fetch-tools.sh", "fetch-tools.ps1", "fetch-tools.ba
                "post_install.sh", "post_install.bat"]
 
 # 公開をやめた版。公開済みのインデックスにあっても、載せない
-WITHDRAWN = ["0.0.1"]
+WITHDRAWN = ["0.0.1", "0.0.2"]
 
 # platform.txt の書き換え（元の行 → 配布する Core の行）。元の行がちょうど 1 つないときはエラーにする
 DEPS_BIN = "{runtime.tools.%s.path}/deps/bin/" % TOOLS

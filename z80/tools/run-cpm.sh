@@ -94,9 +94,9 @@ python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
 # ROM かシステムトラックがなければ、fetch-rc2014.sh で ROM フォルダに取得する。
 systrack=$rom_dir/rc2014pro/cpm22-systrack.bin
 if { [ ! -f "$rom_dir/rc2014pro/24886009.bin" ] && [ ! -f "$rom_dir/rc2014pro.zip" ]; } || [ ! -f "$systrack" ]; then
-	echo "ROM フォルダ（$rom_dir_from）に RC2014 の ROM と CP/M のシステムトラックを取得します: $rom_dir"
+	echo "ROM フォルダ（${rom_dir_from}）に RC2014 の ROM と CP/M のシステムトラックを取得します: $rom_dir"
 	sh "$tools/fetch-rc2014.sh" "$rom_dir" || {
-		echo "error: ROM フォルダ（$rom_dir_from）への取得に失敗しました: $rom_dir" >&2
+		echo "error: ROM フォルダ（${rom_dir_from}）への取得に失敗しました: $rom_dir" >&2
 		echo "       失敗の内容は上のメッセージを参照してください。" >&2
 		exit 1
 	}
