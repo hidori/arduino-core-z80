@@ -19,8 +19,9 @@
 # 例（デバッガ付きで起動する）：
 #   run-cpm.sh HelloWorld.ino.com -debug
 #
-# CP/M 上のファイル名は、.COM ファイル名の先頭 8 文字（拡張子を除く）を大文字にしたもの。
+# CP/M 上のファイル名は、.COM ファイル名（拡張子を除く）から _ を除き、先頭 8 文字を大文字にしたもの。
 # 例：HelloWorld.ino.com → HELLOWOR.COM
+# 実行するときは、CCP の組み込みコマンド（DIR、TYPE など）と同じ名前でも動くよう、A: を付ける。
 #
 # 必要なツール：MAME、Python 3（ROM の取得には curl、unzip）
 #
@@ -112,7 +113,9 @@ mkdir -p "$cfg_dir"
 
 # CP/M のファイル名（8.3 形式）
 base=$(basename "$com")
-name=$(echo "${base%%.*}" | cut -c1-8 | tr '[:lower:]' '[:upper:]')
+# _ は、CP/M の CCP がコマンド名の区切りとして扱うため除く（sketch_dec24a → SKETCHDE）
+name=$(echo "${base%%.*}" | tr -d _ | cut -c1-8 | tr '[:lower:]' '[:upper:]')
+[ -n "$name" ] || name=SKETCH # _ だけの名前
 
 work=$(cd "$(dirname "$com")" && pwd)/run-cpm
 rm -rf "$work"
@@ -131,5 +134,5 @@ exec "$mame_cmd" rc2014pro \
 	-skip_gameinfo \
 	-window \
 	-autoboot_delay 3 \
-	-autoboot_command "CPM\\n$name\\n" \
+	-autoboot_command "CPM\\nA:$name\\n" \
 	"$@"

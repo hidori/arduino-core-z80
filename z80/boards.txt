@@ -18,6 +18,9 @@ cpm.build.extra_flags=
 cpm.build.ldflags=--code-loc 0x0100 --data-loc 0
 cpm.build.output_format=com
 cpm.build.output_ext=com
+# .COM の最大サイズ。MAME で動かす CP/M 2.2（CCP が D000h）が読み込める大きさ
+# （これより大きいと、CCP が「Bad load」を表示して実行しない）。
+cpm.upload.maximum_size=52864
 
 # 書き込み：MAME（RC2014 Pro ＋ RC2014 公式の CP/M 2.2）で実行する（platform.txt の tools.mame）。
 # upload.protocol を指定すると、ポートや書き込み装置を選ばなくても書き込みができる。

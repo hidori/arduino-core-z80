@@ -236,30 +236,56 @@ def find_files(dirs, suffix):
 # ---------------------------------------------------------------------------
 # ソースファイルの場所
 
+def cdb_name(name):
+    """SDCC が .cdb に書くファイル名（英数字と . 以外は _ になる）"""
+    return re.sub(r"[^A-Za-z0-9.]", "_", name)
+
+
+def original_path(path):
+    """Arduino CLI がビルドフォルダにコピーしたスケッチのファイルなら、元のファイルの場所を返す。
+
+    コピーの先頭には、#line 1 "<元のファイル>" の行がある（" と \\ の前には \\ が付く）。"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            m = re.match(r'#line 1 "(.*)"\s*$', f.readline())
+    except OSError:
+        return path
+    return re.sub(r"\\(.)", r"\1", m.group(1)) if m else path
+
+
 class SourceFinder:
+    """.cdb のファイル名から、ソースファイルの場所を探す"""
+
     def __init__(self, dirs, files):
         self.dirs = [d for d in dirs if d and os.path.isdir(d)]
         self.cache = {}
         for f in files:  # ビルドでコンパイルしたファイル（名前が同じなら先のものを使う）
-            self.cache.setdefault(os.path.basename(f), os.path.abspath(f))
+            self.cache.setdefault(cdb_name(os.path.basename(f)), os.path.abspath(original_path(f)))
 
     def find(self, name):
-        if name not in self.cache:
+        key = cdb_name(name)
+        if key not in self.cache:
             found = None
-            for d in self.dirs:
-                if os.path.isfile(os.path.join(d, name)):
-                    found = os.path.join(d, name)
-                    break
+            for d in self.dirs:  # 先にフォルダの直下、次にその下のフォルダ
+                found = found or self._match(d, sorted(os.listdir(d)), key)
             for d in self.dirs if found is None else []:
                 for root, subdirs, files in os.walk(d):
                     subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
-                    if name in files:
-                        found = os.path.join(root, name)
+                    found = self._match(root, sorted(files), key)
+                    if found:
                         break
                 if found:
                     break
-            self.cache[name] = os.path.abspath(found) if found else name
-        return self.cache[name]
+            self.cache[key] = os.path.abspath(found) if found else name
+        return self.cache[key]
+
+    @staticmethod
+    def _match(folder, files, key):
+        for f in files:
+            path = os.path.join(folder, f)
+            if cdb_name(f) == key and os.path.isfile(path):
+                return path
+        return None
 
 
 def read_includes_cache(path):
@@ -544,17 +570,20 @@ def build_line_program(sequences, path):
 # ---------------------------------------------------------------------------
 # ELF の組み立て
 
-def build_elf(base, code, entry, debug_sections, symbols):
+def build_elf(base, code, entry, debug_sections, local_symbols, symbols):
     strtab = bytearray(b"\0")
     symtab = bytearray(16)
-    for name, value, size, kind, in_text in symbols:
-        info = (1 << 4) | {"func": 2, "object": 1}.get(kind, 0)  # STB_GLOBAL
-        symtab += struct.pack("<IIIBBH", len(strtab), value & 0xFFFF, size, info, 0, 1 if in_text else 0xFFF1)
-        strtab += cstr(name)
+    # ローカルのシンボルは、グローバルのものより前に置く（ELF の決まり）
+    for binding, group in ((0, local_symbols), (1, symbols)):  # STB_LOCAL、STB_GLOBAL
+        for name, value, size, kind, in_text in group:
+            info = (binding << 4) | {"object": 1, "func": 2, "file": 4}.get(kind, 0)
+            symtab += struct.pack("<IIIBBH", len(strtab), value & 0xFFFF, size, info, 0,
+                                  1 if in_text else 0xFFF1)
+            strtab += cstr(name)
     # (名前, 種類, フラグ, アドレス, 内容, link, info, align, entsize)
     secs = [(".text", 1, 6, base, code, 0, 0, 1, 0)]
     secs += [(name, 1, 0, 0, content, 0, 0, 1, 0) for name, content in debug_sections]
-    secs.append((".symtab", 2, 0, 0, bytes(symtab), len(secs) + 2, 1, 4, 16))
+    secs.append((".symtab", 2, 0, 0, bytes(symtab), len(secs) + 2, 1 + len(local_symbols), 4, 16))
     secs.append((".strtab", 3, 0, 0, bytes(strtab), 0, 0, 1, 0))
     shstr = bytearray(b"\0")
     names = []
@@ -713,6 +742,19 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
                    sym["scope"] == "G", location_for(sym, addr))
         debug_info += cu.finish()
 
+    # シンボル表のローカルのシンボル：ソースファイルと、そのファイルの static 変数。
+    # IDE のデバッグ画面の「変数」の Static は、ここから作られる。
+    statics = {}
+    for sym in dbg.symbols:
+        addr = dbg.labels.get(sym["key"])
+        if sym["scope"] == "F" and addr is not None and sym["owner"] in module_file:
+            statics.setdefault(module_file[sym["owner"]], {})[sym["name"]] = (
+                sym["name"], addr, sym["size"], "object", base <= addr < code_end)
+    local_symbols = []
+    for fname in sorted(statics):
+        local_symbols.append((finder.find(fname), 0, 0, "file", False))
+        local_symbols += [v for _, v in sorted(statics[fname].items())]
+
     # シンボル表：関数、.cdb の変数、.noi の残り
     symbols, seen = [], set()
     for key, (fs, fe) in sorted(funcs.items(), key=lambda x: x[1]):
@@ -737,7 +779,7 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
         sections = [(".debug_abbrev", build_abbrev()), (".debug_info", bytes(debug_info)),
                     (".debug_line", bytes(debug_line))]
     with open(out, "wb") as f:
-        f.write(build_elf(base, code, base, sections, symbols))
+        f.write(build_elf(base, code, base, sections, local_symbols, symbols))
 
 
 GDB_SCRIPT = """\

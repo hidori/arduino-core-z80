@@ -3,17 +3,20 @@
 
 scripts/build-package.py で作ったものを、利用者と同じく Arduino CLI でインストールし、
 ビルド、MAME での実行（「書き込み」）、GDB でのデバッグ、Core の更新を確かめる。
-SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされたものを使う（Python 3 は Linux では OS のもの）。
+SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされる z80-tools が、配布元からダウンロードしたものを使う。
 
 使い方：
   scripts/test-package.py --work <ディレクトリ> --files <ディレクトリ> install
       インデックスとアーカイブ（<files>）をこの PC の HTTP サーバーで配り、古い版（内容は同じで、版だけ
-      0.0.0 にしたもの）をインストールして確かめる。
+      0.0.0 にしたもの）をインストールして確かめる。ツールは、IDE と同じく、インストールのときに
+      ダウンロードする（post_install）。その後ツールを消し、post_install が失敗したときと同じく、
+      最初のビルドのときにダウンロードされることも確かめる。
   scripts/test-package.py --work <ディレクトリ> --files <ディレクトリ> upgrade
       install の続き。新しい版に更新して、もう一度確かめる。インターネットにつながらない状態で実行する
-      （ROM を取得し直さず、Core を更新しても動くことを確かめるため。つながるときはエラーにする）。
+      （ツールと ROM を取得し直さず、Core を更新しても動くことを確かめるため。つながるときはエラーにする）。
   scripts/test-package.py --work <ディレクトリ> --url <インデックスの URL> public
-      公開したインデックスからインストールして確かめる。
+      公開したインデックスからインストールして確かめる。post_install を実行せず、最初のビルドのときに
+      ツールがダウンロードされることも確かめる（CLI は、端末につながっていないと post_install を実行しない）。
 
 確かめること：
   - 書き込めないフォルダで実行しても、エラーを表示せず、余計なファイルを作らないこと
@@ -23,7 +26,7 @@ SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされた�
   - 「デバッグを開始」からの操作（scripts/test-cpm.py と同じ。ブレークポイント、ステップ、変数、
     一時停止、再起動、停止）ができること
 
-画面が必要（MAME のウィンドウを開く）。必要なツール：arduino-cli、Python 3（Linux では curl、unzip も）
+画面が必要（MAME のウィンドウを開く）。必要なツール：arduino-cli、Python 3（macOS・Linux では curl、unzip も）
 """
 
 import argparse
@@ -173,13 +176,13 @@ def read_png(path):
 
 
 def check_screen(path):
-    """端末（80 文字 x 24 行）の画面に、HelloWorld の出力が出ていることを確かめる。
+    """端末（80 文字 x 24 行）の画面に、sketch_dec24a の出力が出ていることを確かめる。
 
         Z80 CP/M BIOS 1.0 ...
         （空行）
         CP/M 2.2 Copyright ...
         （空行）
-        A>HELLOWOR
+        A>A:SKETCHDE
         HELLO, CP/M!
 
     文字の形は、同じ画面にある別の行の同じ文字と比べる。"""
@@ -195,7 +198,9 @@ def check_screen(path):
         return not any(any(line) for line in cell)
 
     line = text(5, 0, 80)
-    ok = (line[0:5] == text(4, 2, 5)                    # HELLO（A>HELLOWOR）
+    ok = (line[0:2] == [text(4, 9, 1)[0], text(4, 11, 1)[0]]   # HE（A>A:SKETCHDE）
+          and line[2] == line[3] and line[2] not in line[0:2]  # LL
+          and line[4] == text(0, 11, 1)[0]              # O（BIOS）
           and line[7:11] == text(2, 0, 4)               # CP/M（CP/M 2.2 Copyright）
           and not any(blank(c) for c in line[0:6] + line[7:12])
           and all(blank(c) for c in [line[6]] + line[12:]))
@@ -241,6 +246,7 @@ class Tester:
         self.artifacts = os.path.join(work, "artifacts")
         self.locked = os.path.join(work, "locked")
         os.makedirs(self.artifacts, exist_ok=True)
+        self.tools = os.path.join(self.data, "packages", "Z80Core", "tools", "z80-tools")
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("Z80CORE_") and not k.startswith("ARDUINO_")}
         env.update(ARDUINO_DIRECTORIES_DATA=self.data,
@@ -265,6 +271,15 @@ class Tester:
     def core_dir(self, version):
         return os.path.join(self.data, "packages", "Z80Core", "hardware", "z80", version)
 
+    def has_tools(self):
+        """依存ツールがダウンロードされているか"""
+        return any(os.path.exists(os.path.join(self.tools, v, "deps", "packages"))
+                   for v in os.listdir(self.tools))
+
+    def remove_tools(self):
+        for v in os.listdir(self.tools):
+            shutil.rmtree(os.path.join(self.tools, v, "deps"))
+
     def lock(self):
         """書き込めないフォルダを用意する（Windows の Program Files の代わり）"""
         if not os.path.isdir(self.locked):
@@ -282,7 +297,7 @@ class Tester:
                 continue
             raise Failure("書き込めないフォルダを用意できません（root や、管理者の特権では実行できません）")
 
-    def run(self, args, name, timeout=600):
+    def run(self, args, name, timeout=1200):
         """arduino-cli を実行し、出力を返す。出力は artifacts/<name>.log にも残す"""
         cmd = [self.cli] + args
         print("$ arduino-cli " + " ".join(args), flush=True)
@@ -312,8 +327,7 @@ class Tester:
         build = self.build_dir(phase + "-" + name)
         output = self.run(["compile", "-v", "-b", FQBN, "--build-path", build, sketch],
                           "%s-compile-%s" % (phase, name))
-        tools = os.path.join(self.data, "packages", "Z80Core", "tools")
-        if os.path.join(tools, "sdcc") not in output.replace("/", os.sep):
+        if self.tools not in output.replace("/", os.sep):
             raise Failure("一緒にインストールされた SDCC を使っていません")
         bad = [l for l in output.splitlines()
                if re.search(r"\berror\b|warning:|警告|\.adb'", l, re.I)]
@@ -332,8 +346,7 @@ class Tester:
             ["upload", "-v", "-b", FQBN, "--input-dir", build, "--upload-property",
              'upload.mame_flags=-seconds_to_run 25 -snapshot_directory "%s"' % snap, sketch],
             phase + "-upload", timeout=180)
-        tools = os.path.join(self.data, "packages", "Z80Core", "tools")
-        if os.path.join(tools, "mame-rc2014") not in output.replace("/", os.sep):
+        if self.tools not in output.replace("/", os.sep):
             raise Failure("一緒にインストールされた MAME を使っていません")
         shots = [os.path.join(d, f) for d, _, files in os.walk(snap) for f in files]
         if len(shots) != 1:
@@ -345,8 +358,7 @@ class Tester:
         log = os.path.join(self.artifacts, "%s-debug-%s.log" % (phase, scenario.__name__))
         conf = debugcheck.debug_info(self.cli, FQBN, build, sketch, self.env)
         gdb = debugcheck.gdb_path_of(conf)
-        tools = os.path.join(self.data, "packages", "Z80Core", "tools", "z80-gdb")
-        if not os.path.normpath(gdb).startswith(tools) or not os.path.exists(gdb):
+        if not os.path.normpath(gdb).startswith(self.tools) or not os.path.exists(gdb):
             raise Failure("一緒にインストールされた GDB を使っていません：%s" % gdb)
         breakpoints = [(os.path.join(sketch, f), l) for f, l in
                        test_cpm.SCENARIO_BREAKPOINTS.get(scenario.__name__, [])]
@@ -366,20 +378,30 @@ class Tester:
         before = self.tree(version)
         sketches = os.path.join(self.work, "sketches")
         hello = os.path.join(sketches, "example", "HelloWorld")
+        # IDE が付ける新しいスケッチの名前（sketch_<月><日>a）。_ は、CP/M のコマンド名では使えない
+        new = os.path.join(sketches, "sketch_dec24a")
+        multi = os.path.join(sketches, "multi_file-1")
         debug = os.path.join(sketches, "Debug")
         loop = os.path.join(sketches, "HelloWorld")
         if not os.path.isdir(sketches):
             shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "HelloWorld"), hello)
+            os.mkdir(new)
+            shutil.copy(os.path.join(hello, "HelloWorld.ino"), os.path.join(new, "sketch_dec24a.ino"))
+            shutil.copytree(os.path.join(ROOT, "tests", "cpm", "multi_file-1"), multi)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Debug"), debug)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "HelloWorld"), loop)
 
         hello_build, output = self.compile(hello, phase + "-example")
         fetched = "24886009.BIN" in output
-        self.attempt(self.upload, hello, hello_build, phase)
+        new_build, _ = self.compile(new, phase)
+        self.attempt(self.upload, new, new_build, phase)
+        multi_build, _ = self.compile(multi, phase)
         debug_build, _ = self.compile(debug, phase)
         loop_build, _ = self.compile(loop, phase)
         self.attempt(self.debug, "ブレークポイントなし", hello, hello_build,
                      test_cpm.scenario_no_breakpoint, phase)
+        self.attempt(self.debug, "スケッチの .c のブレークポイント", multi, multi_build,
+                     test_cpm.scenario_tab, phase)
         self.attempt(self.debug, "ステップ・変数・続行・再起動・停止", debug, debug_build,
                      test_cpm.scenario_operations, phase)
         self.attempt(self.debug, "一時停止・実行中のブレークポイント", loop, loop_build,
@@ -423,14 +445,20 @@ def main():
         t.lock()
         if args.phase == "public":
             t.run(["core", "update-index"], "update-index")
-            t.run(["core", "install", CORE], "install")
+            t.run(["core", "install", "--skip-post-install", CORE], "install")
+            if t.has_tools():
+                raise Failure("post_install を実行していないのに、ツールがあります")
             versions = os.listdir(os.path.dirname(t.core_dir("")))
             t.check(versions[0], "public")
         elif args.phase == "install":
             make_local_index(args.files, work)
             serve(os.path.join(work, "www"))
             t.run(["core", "update-index"], "update-index")
-            t.run(["core", "install", "%s@%s" % (CORE, OLD_VERSION)], "install")
+            t.run(["core", "install", "--run-post-install", "%s@%s" % (CORE, OLD_VERSION)],
+                  "install", timeout=1800)
+            if not t.has_tools():
+                raise Failure("インストールのときに、ツールがダウンロードされませんでした")
+            t.remove_tools()
             t.check(OLD_VERSION, "install")
         else:
             if online():

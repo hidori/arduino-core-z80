@@ -32,7 +32,7 @@ tests/cpm/<名前>/ ごとに、スケッチを Arduino CLI でビルドし、
   Z80CORE_ROM_DIR    MAME の ROM ディレクトリ（既定は z80/tools/fetch-rc2014.* と
                      同じ。rc2014pro/ に ROM と
                      CP/M のシステムトラックを置く。make tools で用意する）
-  Z80CORE_GDB        Z80 用の GDB（既定は z80/tools/gdb の GDB。なければ PATH の z80-unknown-elf-gdb、
+  Z80CORE_GDB        Z80 用の GDB（既定は z80/tools/deps の GDB。なければ PATH の z80-unknown-elf-gdb、
                      gdb-multiarch）
 
 必要なツール：arduino-cli、SDCC、MAME、Python 3
@@ -98,7 +98,7 @@ SYSTRACK = os.path.join(ROM_DIR, "rc2014pro", "cpm22-systrack.bin")
 
 def find_gdb():
     """Z80 に対応した GDB を探す。なければ None。"""
-    core_gdb = os.path.join(ROOT, "z80", "tools", "gdb", "bin",
+    core_gdb = os.path.join(ROOT, "z80", "tools", "deps", "bin",
                             "z80-unknown-elf-gdb" + (".exe" if os.name == "nt" else ""))
     candidates = ([os.environ["Z80CORE_GDB"]] if os.environ.get("Z80CORE_GDB")
                   else [core_gdb, "z80-unknown-elf-gdb", "gdb-multiarch"])
@@ -390,12 +390,15 @@ def debug_tests(work, env, gdb_path):
                       os.path.join(work, "examples", "BDOS", "HelloWorld"))
     debug = (os.path.join(ROOT, "tests", "cpm", "Debug"), os.path.join(work, "Debug"))
     loop = (os.path.join(ROOT, "tests", "cpm", "HelloWorld"), os.path.join(work, "HelloWorld"))
+    multi = (os.path.join(ROOT, "tests", "cpm", "multi_file-1"), os.path.join(work, "multi_file-1"))
     flows = [
         ("デバッグ/ブレークポイントなし（BDOS/examples/HelloWorld）", examples_hello,
          scenario_no_breakpoint, None),
         ("デバッグ/ブレークポイント（BDOS/examples/HelloWorld:16）", examples_hello,
          scenario_tail_call, None),
         ("デバッグ/ステップ・変数・続行・再起動・停止（Debug）", debug, scenario_operations, None),
+        ("デバッグ/スケッチの .c のブレークポイント（multi_file-1/tab-2.c:6）", multi,
+         scenario_tab, None),
         ("デバッグ/一時停止・実行中のブレークポイント（HelloWorld の loop）", loop,
          scenario_running, None),
         ("デバッグ/Windows と同じ引数（pwsh、MAME の出力なし）", debug, scenario_breakpoint13,
@@ -424,32 +427,6 @@ def debug_tests(work, env, gdb_path):
                                 mode in ("windows", "windows-slow"),
                                 SLOW_START if mode in ("slow", "windows-slow") else 0)
 
-    label = "GDB の取得/Linux 用の GDB が残っていても Windows 用を取得する（pwsh）"
-    print("=== %s" % label, flush=True)
-    yield label, fetch_gdb_windows(work)
-
-
-def fetch_gdb_windows(work):
-    """make deploy などで Linux 用の GDB（と取得済みの印）が残ったフォルダで fetch-gdb.ps1 を
-    実行し、Windows 用の GDB が取得されることを確かめる"""
-    pwsh = shutil.which("pwsh")
-    if not pwsh:
-        return "skip:pwsh がないため、飛ばしました"
-    linux_gdb = os.path.join(ROOT, "z80", "tools", "gdb")
-    if not os.path.exists(os.path.join(linux_gdb, "release")):
-        return "skip:z80/tools/gdb に GDB がないため、飛ばしました（make tools で取得する）"
-    tools = os.path.join(work, "fetch-gdb-windows")
-    shutil.rmtree(tools, ignore_errors=True)
-    os.makedirs(tools)
-    shutil.copytree(linux_gdb, os.path.join(tools, "gdb"))
-    log = os.path.join(tools, "fetch.log")
-    run([pwsh, "-NoProfile", "-File", os.path.join(ROOT, "z80", "tools", "fetch-gdb.ps1"), tools],
-        log)
-    exe = os.path.join(tools, "gdb", "bin", "z80-unknown-elf-gdb.exe")
-    if not os.path.exists(exe):
-        return "Windows 用の GDB が取得されません（%s）" % log
-    return None
-
 
 def scenario_no_breakpoint(s, sketch):
     """ブレークポイントなし：止まらずに終わって CP/M に戻る。停止で MAME が終わる"""
@@ -467,6 +444,21 @@ def scenario_tail_call(s, sketch):
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "HelloWorld.ino", 16):
         return "HelloWorld.ino:16 で止まりません：%s" % (stop,)
+    return check_stop(s, False)
+
+
+TAB_LINE = 11     # tab_calls += 2;
+
+
+def scenario_tab(s, sketch):
+    """スケッチの .ino 以外のファイルに置いたブレークポイントで止まる（名前に - を含む）。
+    グローバル変数と static 変数も調べる"""
+    stop = s.wait_stop(60)
+    if not stop or stop[:3] != ("breakpoint-hit", "tab-2.c", TAB_LINE):
+        return "tab-2.c:%d で止まりません：%s" % (TAB_LINE, stop)
+    found = s.variables(os.path.join(sketch, "tab-2.c"))
+    if found != ({"tab_count": "41 ')'"}, {"tab_calls": "0"}):
+        return "Global と Static の変数が違います：%s" % (found,)
     return check_stop(s, False)
 
 
@@ -614,6 +606,7 @@ def debug_flow(work, env, sketch, out, scenario, server_path, search_dir, quiet,
 # 開始のときに置くブレークポイント
 SCENARIO_BREAKPOINTS = {
     "scenario_tail_call": [("HelloWorld.ino", 16)],
+    "scenario_tab": [("tab-2.c", TAB_LINE)],
     "scenario_breakpoint13": [("Debug.ino", 13)],
     "scenario_operations": [("Debug.ino", 19)],
 }

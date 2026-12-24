@@ -21,8 +21,7 @@
 #   （Boards Manager で Core と一緒にインストールされたもの）、python3 の順に決める。
 # Python 3 がないときや変換に失敗したときは、警告を出して終わる（ビルドは失敗させない）。
 #   あわせて、IDE の「デバッグを開始」で使うものがなければ取得する（失敗しても警告だけ）：
-#   - GDB：--gdb-dir= のフォルダになければ、このスクリプトと同じ場所の gdb に取得する（fetch-gdb.sh）。
-#     Boards Manager でインストールした Core では、一緒にインストールされた GDB があるため取得しない。
+#   - GDB：--gdb-dir= のフォルダになければ、fetch-tools.sh で取得する。
 #   - MAME の ROM と CP/M のシステムトラック：--rom-dir=、環境変数 Z80CORE_ROM_DIR、
 #     既定の場所の順に決めたフォルダ（fetch-rc2014.sh）
 #   （「デバッグを開始」は MAME の起動を 10 秒しか待たず、GDB がないと MAME を起動する前に失敗するため、
@@ -30,6 +29,8 @@
 #
 # <DIR> は SDCC の実行ファイルがあるディレクトリ（末尾の / を含む）。
 # 空なら PATH から探す。
+# Boards Manager でインストールした Core では z80-tools の deps/bin/ で、SDCC がなければ
+# （インストールのときにダウンロードできなかったとき）、z80-tools の fetch-tools.sh ですべてのツールを取得する。
 # （Arduino CLI はレシピ中の空の引数 "" を取り除くため、オプションの形で受け取る。）
 
 set -eu
@@ -53,11 +54,19 @@ if [ $# -ge 1 ]; then
 	esac
 fi
 
+# <DIR> が、fetch-tools.sh がツールを置く deps/bin/ のとき。deps/ がまだないことがあるので、../ ではたどらない
+fetch=${bin%deps/bin/}fetch-tools.sh
+if [ "$fetch" != "${bin}fetch-tools.sh" ] && [ ! -f "${bin}sdcc" ] && [ -f "$fetch" ]; then
+	echo "Core が使うツールをダウンロードします（初回だけ）" >&2
+	sh "$fetch" >&2 || die "ツールをダウンロードできませんでした（内容は上のメッセージを参照）"
+fi
+
 case "$cmd" in
 cc | pp)
 	# 引数を走査し、.cpp のソースを .c にコピーしたものへ差し替える。
 	# 位置引数を保ったまま差し替えるため、set -- で組み立て直す。
 	out=
+	skip=
 	tmpdir=
 	trap 'if [ -n "$tmpdir" ]; then rm -rf "$tmpdir"; fi' EXIT
 	n=$#
@@ -96,13 +105,21 @@ cc | pp)
 			base=$(basename "$a")
 			tmpc="$tmpdir/${base%%.cpp*}.c"
 			cp "$a" "$tmpc"
+			# コピー元のフォルダにあるヘッダーを #include "..." で読めるようにする
+			set -- "$@" "-I$(dirname "$a")"
 			a=$tmpc
+			;;
+		*.S)
+			# ライブラリの検出のとき（pp）。.S はプリプロセスしないため、出力は空でよい
+			skip=1
 			;;
 		esac
 		set -- "$@" "$a"
 	done
 	[ -n "$out" ] || die "-o がありません"
-	if [ "$cmd" = cc ]; then
+	if [ -n "$skip" ]; then
+		: >"$out"
+	elif [ "$cmd" = cc ]; then
 		"${bin}sdcc" -c "$@" -o "$out"
 	else
 		"${bin}sdcc" -E "$@" >"$out"
@@ -110,7 +127,12 @@ cc | pp)
 	;;
 as)
 	[ $# -eq 2 ] || die "as の引数が不正です"
-	"${bin}sdasz80" -plosgff -o "$2" "$1"
+	# Arduino CLI は、スケッチの .S をビルドフォルダにコピーするときに #line の行を先頭に加える。
+	# sdasz80 はこれを読めないため、除いたものを渡す。
+	tmpdir=$(mktemp -d)
+	trap 'rm -rf "$tmpdir"' EXIT
+	sed '/^#line /d' "$1" >"$tmpdir/$(basename "$1")"
+	"${bin}sdasz80" -plosgff -o "$2" "$tmpdir/$(basename "$1")"
 	;;
 link)
 	# SDCC のリンカは拡張子でファイルの種類を判断するため、
@@ -165,10 +187,10 @@ elf)
 	done
 	[ $# -ge 2 ] || die "elf の引数が不正です"
 	tools=$(cd "$(dirname "$0")" && pwd)
-	if [ ! -f "${gdb_dir:-$tools/gdb/bin}/z80-unknown-elf-gdb" ]; then
-		echo "デバッグ用の GDB を取得します: $tools/gdb"
-		sh "$tools/fetch-gdb.sh" "$tools" ||
-			echo "sdcc.sh: 警告: GDB の取得に失敗しました: $tools/gdb（「デバッグを開始」は GDB がないため失敗します）" >&2
+	if [ ! -f "${gdb_dir:-$tools/deps/bin}/z80-unknown-elf-gdb" ]; then
+		echo "デバッグ用の GDB を取得します"
+		sh "$tools/fetch-tools.sh" gdb ||
+			echo "sdcc.sh: 警告: GDB の取得に失敗しました（「デバッグを開始」は GDB がないため失敗します）" >&2
 	fi
 	rom_dir=${opt_rom_dir:-$(sh "$tools/fetch-rc2014.sh" --print-dir)}
 	if { [ ! -f "$rom_dir/rc2014pro/24886009.bin" ] && [ ! -f "$rom_dir/rc2014pro.zip" ]; } ||

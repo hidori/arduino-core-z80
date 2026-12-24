@@ -4,11 +4,12 @@
 # https://docs.arduino.cc/arduino-cli/platform-specification/
 
 name=Z80 Core
-version=0.0.1
+version=0.0.2
 
 # SDCC の実行ファイルがあるディレクトリ（末尾に / を付ける）。
 # 空なら PATH から探す。platform.local.txt で上書きできる。
-# （Boards Manager で配布する Core では、scripts/build-package.py が、一緒にインストールされる SDCC に書き換える。）
+# （Boards Manager で配布する Core では、scripts/build-package.py が、一緒にインストールされるツール z80-tools の
+# deps/bin/ に書き換える。ツールは、インストールのときに tools/fetch-tools.sh / fetch-tools.ps1 が取得する。）
 compiler.path=
 compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
 # Windows では sdcc.bat（処理は sdcc.ps1）を使う。
@@ -16,8 +17,9 @@ compiler.wrapper.windows="{runtime.platform.path}/tools/sdcc.bat"
 
 # --debug：デバッグ情報（.adb、リンク後の .cdb）を出す。実行形式（.com）は変わらない。
 # プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
+# --disable-warning 283：「void setup() {」（引数の void がない書き方。IDE が作る新しいスケッチも同じ）への警告を出さない。
 # -Wl-u：リンカがアドレスを確定させたリスト（.rst）を出す。
-compiler.c.flags=-mz80 --std-sdcc11
+compiler.c.flags=-mz80 --std-sdcc11 --disable-warning 283
 compiler.c.debug_flags=--debug
 compiler.c.extra_flags=
 compiler.ldflags=-mz80 --no-std-crt0 --debug -Wl-u
@@ -75,14 +77,14 @@ tools.mame.upload.pattern.windows="{runtime.platform.path}/tools/run-cpm.bat" "-
 # 「検証」でビルドした後に「デバッグを開始」で、MAME を gdbstub 付きで起動し、GDB を接続する。
 # cortex-debug に OpenOCD の代わりとして tools/mame-gdbserver.sh（Windows は powershell.exe で
 # tools/mame-gdbserver.ps1）を起動させ、OpenOCD 用の引数からポートと .COM ファイルを受け取る。
-# GDB は Core の tools/gdb に置いたもの（ビルドのときに、なければ tools/fetch-gdb.sh / fetch-gdb.bat で取得する）。
-# Boards Manager で配布する Core では、一緒にインストールされる GDB（build-package.py が書き換える）。
+# GDB は Core の tools/deps に置いたもの（ビルドのときに、なければ tools/fetch-tools.sh / fetch-tools.ps1 で取得する）。
+# Boards Manager で配布する Core では、一緒にインストールされる z80-tools のもの（build-package.py が書き換える）。
 # 別の GDB を使うときは、platform.local.txt で debug.cortex-debug.custom.gdbPath を指定する。
 debug.executable={build.path}/{build.project_name}.elf
 debug.toolchain.prefix=z80-unknown-elf
 # 公式の Core と同じく debug.toolchain.path で GDB のフォルダを指定する
-# （cortex-debug が <prefix>-gdb を探し、Windows では .exe を付ける）。
-debug.toolchain.path={runtime.platform.path}/tools/gdb/bin/
+# （cortex-debug が <prefix>-gdb を探し、Windows では .exe を付ける）。グローバル変数の一覧は、同じ場所の objdump と nm で調べる。
+debug.toolchain.path={runtime.platform.path}/tools/deps/bin/
 debug.server=openocd
 debug.server.openocd.path={tools.gdbserver.path}
 tools.gdbserver.path={runtime.platform.path}/tools/mame-gdbserver.sh

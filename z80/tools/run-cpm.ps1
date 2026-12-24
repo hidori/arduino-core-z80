@@ -21,7 +21,8 @@
 # Also called by "Upload" in Arduino IDE / CLI (tools.mame in platform.txt).
 #
 # The file name on CP/M is the first 8 characters of the file name
-# (without extension) in upper case. Example: HelloWorld.ino.com -> HELLOWOR.COM
+# (without extension and "_") in upper case. Example: HelloWorld.ino.com -> HELLOWOR.COM
+# It is run with "A:", so that a name of a built-in command of the CCP (DIR, TYPE, ...) works.
 #
 # Requires: MAME, Python 3
 #
@@ -131,9 +132,11 @@ New-Item -ItemType Directory -Force -Path $cfgdir | Out-Null
 
 # File name on CP/M (8.3)
 $base = [IO.Path]::GetFileName($com)
-$name = $base.Split('.')[0]
+# The CCP of CP/M treats _ as a delimiter of the command name, so remove it.
+$name = $base.Split('.')[0].Replace('_', '')
 if ($name.Length -gt 8) { $name = $name.Substring(0, 8) }
 $name = $name.ToUpperInvariant()
+if (-not $name) { $name = 'SKETCH' }    # a name with only _
 
 $work = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $com)) 'run-cpm'
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
@@ -149,5 +152,5 @@ if ($python.Length -gt 1) { $pyargs = @($python[1..($python.Length - 1)]) }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Output "File on CP/M: A:$name.COM"
-& $mame rc2014pro -rompath $romdir -cfg_directory $cfgdir -hard $img -bus:5:sio:rs232a terminal -skip_gameinfo -window -autoboot_delay 3 -autoboot_command ('CPM\n' + $name + '\n') @extra
+& $mame rc2014pro -rompath $romdir -cfg_directory $cfgdir -hard $img -bus:5:sio:rs232a terminal -skip_gameinfo -window -autoboot_delay 3 -autoboot_command ('CPM\nA:' + $name + '\n') @extra
 exit $LASTEXITCODE

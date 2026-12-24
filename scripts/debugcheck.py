@@ -131,6 +131,10 @@ def check_lines(gdb, build):
     """行の対応のずれを、説明の文字列のリストで返す（空ならずれなし）"""
     elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
     recs, starts, ends = _read_debug_info(build)
+    # SDCC は、.cdb のファイル名の英数字と . 以外を _ に変えるため、GDB の行表のファイル名に戻す
+    table = _line_table(gdb, elf)
+    names = {re.sub(r"[^A-Za-z0-9.]", "_", row[0]): row[0] for row in table}
+    recs = [(names.get(f, f), line, addr) for f, line, addr in recs]
     ranges = _function_ranges(starts, ends)
     problems = []
 
@@ -149,7 +153,6 @@ def check_lines(gdb, build):
     valid = [(n, f, l, a) for n, rs in in_func.items() for f, l, a in rs if f == func_file[n]]
 
     # 行表の構造
-    table = _line_table(gdb, elf)
     for i, (f1, l1, s1, e1) in enumerate(table):
         for f2, l2, s2, e2 in table[i + 1:]:
             if f1 != f2 and s1 < e2 and s2 < e1:
@@ -479,6 +482,27 @@ class DebugSession:
     def locals(self):
         r = self.mi("stack-list-variables --thread 1 --frame 0 --simple-values") or ""
         return dict(re.findall(r'name="([^"]*)",(?:arg="1",)?type="[^"]*",value="([^"]*)"', r))
+
+    def variables(self, path):
+        """IDE の「変数」の Global と、path のファイルの Static（{名前: 値} を 2 つ）。
+        cortex-debug（symbols.ts）と同じく、GDB と同じ場所の objdump の出力から名前を調べる"""
+        gdb = gdb_path_of(self.conf)
+        objdump = os.path.join(os.path.dirname(gdb), os.path.basename(gdb).replace("-gdb", "-objdump"))
+        out = subprocess.run([objdump, "--syms", "-C", "-h", "-w", self.conf["executable"]],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+        found, file = ({}, {}), None
+        for line in out.decode("utf-8", "replace").splitlines():
+            m = re.match(r"([0-9a-f]{8})\s([lg !])([w ])([C ])([W ])([I ])([dD ])([FfO ])\s(.*?)\t"
+                         r"([0-9a-f]+)\s(.*)$", line)
+            if not m:
+                continue
+            if m.group(7) == "d" and m.group(8) == "f":
+                file = os.path.normcase(os.path.normpath(m.group(11).strip()))
+            elif m.group(8) == "O" and (m.group(2) == "g" or file == os.path.normcase(path)):
+                name = m.group(11).strip()
+                value = re.search(r'value="([^"]*)"', self.mi("var-create - * %s" % name) or "")
+                found[m.group(2) == "l"][name] = value.group(1) if value else None
+        return found
 
     def frames(self):
         r = self.mi("stack-list-frames --thread 1") or ""

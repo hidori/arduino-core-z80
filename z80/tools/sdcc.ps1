@@ -23,8 +23,7 @@
 # If Python 3 is not found or the conversion fails, it prints a warning and
 # does not create the ELF (the build does not fail).
 #   It also downloads what "Start Debugging" in the IDE uses, if missing (only a warning on failure):
-#   - the GDB: if it is not in --gdb-dir=, to gdb in the folder of this script (fetch-gdb.ps1).
-#     The Core installed by Boards Manager has the GDB installed with it, so it is not downloaded.
+#   - the GDB: if it is not in --gdb-dir= (fetch-tools.ps1)
 #   - the MAME ROM and the CP/M system track: --rom-dir=, then $env:Z80CORE_ROM_DIR, then the
 #     default folder (fetch-rc2014.ps1)
 #   ("Start Debugging" waits only 10 seconds for MAME, and it fails before starting MAME
@@ -32,6 +31,8 @@
 #
 # <DIR> is the directory of the SDCC executables (with a trailing separator).
 # If empty, they are searched in PATH.
+# In the Core installed by Boards Manager, it is deps\bin of z80-tools. If SDCC is not there (the
+# download at the installation failed), all the tools are downloaded by fetch-tools.ps1 of z80-tools.
 #
 # Note: this file must contain ASCII characters only. Windows PowerShell 5.1
 # reads a script without BOM in the system code page (CP932 on Japanese Windows).
@@ -69,7 +70,17 @@ if ($rest.Length -ge 1 -and $rest[0].StartsWith('--bin=')) {
     if ($rest.Length -gt 1) { $rest = @($rest[1..($rest.Length - 1)]) } else { $rest = @() }
 }
 
-# The preprocessor of SDCC (sdcpp) searches PATH for its main program (cc1).
+# <DIR>\..\..\fetch-tools.ps1 (when <DIR> is deps\bin, where fetch-tools.ps1 puts the tools)
+if ($bin -ne '' -and -not (Test-Path -LiteralPath (Join-Path $bin 'sdcc.exe') -PathType Leaf)) {
+    $fetch = Join-Path (Split-Path -Parent (Split-Path -Parent $bin.TrimEnd('/', '\'))) 'fetch-tools.ps1'
+    if (Test-Path -LiteralPath $fetch -PathType Leaf) {
+        [Console]::Error.WriteLine('Downloading the tools used by the Core (only the first time)')
+        & $fetch | ForEach-Object { [Console]::Error.WriteLine($_) }
+        if ($LASTEXITCODE -ne 0) { Fail 'cannot download the tools (see the message above)' }
+    }
+}
+
+# The preprocessor of SDCC (sdcpp) searches PATH for its main program (cc1) and the DLLs of it.
 if ($bin -ne '') { $env:PATH = $bin.TrimEnd('/', '\') + [IO.Path]::PathSeparator + $env:PATH }
 
 function Tool([string]$name) {
@@ -88,6 +99,7 @@ switch ($cmd) {
         # generation) with a copy named .c in a temporary directory.
         # (A .c file in the build directory would be picked up as a sketch source.)
         $out = $null
+        $skip = $false
         $tmpdir = $null
         $list = New-Object System.Collections.Generic.List[string]
         for ($i = 0; $i -lt $rest.Length; $i++) {
@@ -111,11 +123,19 @@ switch ($cmd) {
                 $base = $base.Substring(0, $base.IndexOf('.cpp'))
                 $tmpc = Join-Path $tmpdir ($base + '.c')
                 Copy-Item -LiteralPath $a -Destination $tmpc
+                # Let #include "..." find the headers in the folder of the original file.
+                $list.Add('-I' + [IO.Path]::GetDirectoryName($a))
                 $a = $tmpc
             }
+            # When detecting the libraries (pp). A .S file is not preprocessed, so the output is empty.
+            if (-not $a.StartsWith('-') -and $a.EndsWith('.S')) { $skip = $true }
             $list.Add($a)
         }
         if ($null -eq $out) { Fail "missing -o" }
+        if ($skip) {
+            if ($out -ine 'nul') { [IO.File]::WriteAllText($out, '') }
+            exit 0
+        }
         try {
             if ($cmd -eq 'cc') {
                 $list.Insert(0, '-c')
@@ -141,8 +161,21 @@ switch ($cmd) {
     }
     'as' {
         if ($rest.Length -ne 2) { Fail "invalid arguments for as" }
-        Invoke-Tool 'sdasz80' @('-plosgff', '-o', $rest[1], $rest[0])
-        exit 0
+        # Arduino CLI adds a #line line at the top of the .S files of the sketch when it
+        # copies them to the build folder. sdasz80 cannot read it, so remove it.
+        $tmpdir = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+        New-Item -ItemType Directory -Path $tmpdir | Out-Null
+        try {
+            $src = Join-Path $tmpdir ([IO.Path]::GetFileName($rest[0]))
+            $latin1 = [Text.Encoding]::GetEncoding(28591)
+            $text = [IO.File]::ReadAllText($rest[0], $latin1)
+            [IO.File]::WriteAllText($src, ($text -replace '(?m)^#line [^\n]*\n', ''), $latin1)
+            & (Tool 'sdasz80') -plosgff -o $rest[1] $src
+            $code = $LASTEXITCODE
+        } finally {
+            Remove-Item -LiteralPath $tmpdir -Recurse -Force
+        }
+        exit $code
     }
     'link' {
         # The SDCC linker decides the file type by its extension,
@@ -194,13 +227,12 @@ switch ($cmd) {
             if ($rest.Length -gt 1) { $rest = @($rest[1..($rest.Length - 1)]) } else { $rest = @() }
         }
         if ($rest.Length -lt 2) { Fail "invalid arguments for elf" }
-        $gdbDir = Join-Path $PSScriptRoot 'gdb'
-        if (-not $gdbBin) { $gdbBin = Join-Path $gdbDir 'bin' }
+        if (-not $gdbBin) { $gdbBin = Join-Path $PSScriptRoot 'deps\bin' }
         if (-not (Test-Path -LiteralPath (Join-Path $gdbBin 'z80-unknown-elf-gdb.exe') -PathType Leaf)) {
-            Write-Output "Downloading the GDB for debugging: $gdbDir"
-            & (Join-Path $PSScriptRoot 'fetch-gdb.ps1') $PSScriptRoot
+            Write-Output 'Downloading the GDB for debugging'
+            & (Join-Path $PSScriptRoot 'fetch-tools.ps1') gdb
             if ($LASTEXITCODE -ne 0) {
-                [Console]::Error.WriteLine("sdcc.ps1: warning: failed to download the GDB: $gdbDir (Start Debugging fails without the GDB)")
+                [Console]::Error.WriteLine("sdcc.ps1: warning: failed to download the GDB (Start Debugging fails without the GDB)")
             }
         }
         $romdir = $optRomDir

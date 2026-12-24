@@ -45,10 +45,12 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 | ビルド（.COM の出力） | 確認済み | 確認済み | 確認済み |
 | MAME での実行 | 確認済み | 確認済み | 確認済み |
 | GDB でのデバッグ | 確認済み | 確認済み | 確認済み |
-| 確認した環境 | Ubuntu 22.04 / 24.04 | Windows Server 2025 | macOS 15 |
+| 確認した環境 | Ubuntu 24.04 | Windows Server 2025 | macOS 15 |
 
 - Arduino CLI 1.6.0 を使い、GitHub Actions で確認した（SDCC 4.6.0、MAME 0.289、GDB 18.1）。デバッグは、「デバッグを開始」と同じ引数で MAME と GDB を起動して確認した。
-- Arduino IDE の画面操作は、Windows の Arduino IDE 2.3.11 でのビルドと「書き込み」だけを確認した（Core を手動でコピーした場合）。
+- Arduino IDE 2.3.11 の画面操作は、次のものだけを確認した。
+  - Linux：ボードマネージャでのインストール、ビルド、「書き込み」、「デバッグを開始」
+  - Windows：ビルドと「書き込み」（Core を手動でコピーした場合）
 
 ## 対応機種
 
@@ -78,8 +80,25 @@ arduino-cli core update-index
 arduino-cli core install Z80Core:z80
 ```
 
-SDCC、MAME、GDB、Python 3 も一緒にインストールされる（Linux の Python 3 だけは、OS のものを使う）。
-インストールできるのは、Windows（x86_64）、macOS（Apple Silicon、13.3 以降）、Linux（x86_64）である。
+Core が使うツール（SDCC、MAME、GDB、Python 3）は、インストールのときに、次の配布元から自動でダウンロードされる。
+Homebrew や MSYS2 をインストールする必要はなく、管理者の権限も使わない。
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| 対応する環境 | x86_64 | Apple Silicon、macOS 15 以降 | x86_64、Ubuntu 24.04 以降（glibc 2.39 以降） |
+| SDCC 4.6.0、GDB 18.1、Python 3 の配布元 | [MSYS2](https://www.msys2.org/) | [Homebrew](https://brew.sh/) | [Homebrew](https://brew.sh/) |
+| MAME 0.289 の配布元 | [MAME 公式](https://www.mamedev.org/release.html) | [Homebrew](https://brew.sh/) | [Homebrew](https://brew.sh/) |
+| ダウンロードする大きさ | 約 180 MB | 約 220 MB | 約 450 MB |
+
+- ダウンロードするファイルの一覧は [`z80/tools/tools.txt`](z80/tools/tools.txt) にある。ファイルは SHA-256 で確かめてから使う。
+- インストールのときにダウンロードできなかった場合と、端末以外から Arduino CLI を実行した場合は、最初のビルドのときにダウンロードする。
+- Core を更新しても、ツールの版が同じならダウンロードし直さない。
+- Linux では、`curl` と `unzip` コマンド、OpenGL のライブラリが必要（Ubuntu では `sudo apt install curl unzip libgl1 libegl1`）。
+
+#### 手動でコピーした Core がある場合
+
+スケッチブックフォルダに `hardware/Z80Core/z80` があると、ボードマネージャでインストールした Core より優先して使われる。
+ボードマネージャの Core を使うときは、このフォルダを削除する。
 
 ### 2. ROM の取得
 
@@ -155,7 +174,6 @@ GDB 用の ELF（`<スケッチ名>.ino.elf`）を作る（Python 3 が必要。
 #### GDB
 
 Core と一緒にインストールされた GDB を使う。
-Python などは必要としない。
 別の GDB を使うときは、「[設定](#設定)」の方法で指定する。
 GDB 15.1 にはバックトレースで内部エラーになる不具合があるため、18.1 以降を使う。
 
@@ -266,8 +284,8 @@ Core に同梱しているので、インストールは不要（`#include <bdos
 | MAME のコマンド | `tools.mame.mame` | `Z80CORE_MAME` | 一緒にインストールされた MAME、なければ PATH の `mame`（Linux / macOS では、なければ `/usr/games/mame`） | MAME での実行、テスト |
 | MAME の ROM フォルダ | `tools.mame.rom_dir` | `Z80CORE_ROM_DIR` | 「2. ROM の取得」の場所 | MAME での実行、テスト、ROM の取得 |
 | Python 3 のコマンド | `tools.mame.python` | `Z80CORE_PYTHON` | 一緒にインストールされた Python 3、なければ Linux / macOS では `python3`、Windows では `python`、なければ `py -3` | MAME での実行、GDB 用の ELF の作成 |
-| GDB（IDE のデバッグ） | `debug.cortex-debug.custom.gdbPath` | － | 一緒にインストールされた GDB、なければ Core の `tools/gdb/bin/z80-unknown-elf-gdb` | IDE でのデバッグ |
-| GDB（テスト） | － | `Z80CORE_GDB` | `z80/tools/gdb` の GDB、なければ PATH の `z80-unknown-elf-gdb`、`gdb-multiarch` | テスト |
+| GDB（IDE のデバッグ） | `debug.cortex-debug.custom.gdbPath` | － | 一緒にインストールされた GDB、なければ Core の `tools/deps/bin/z80-unknown-elf-gdb` | IDE でのデバッグ |
+| GDB（テスト） | － | `Z80CORE_GDB` | `z80/tools/deps` の GDB、なければ PATH の `z80-unknown-elf-gdb`、`gdb-multiarch` | テスト |
 | `make deploy`（WSL から Windows 側のスケッチブックへ Core をコピー）の配置先（WSL のパス） | － | `Z80CORE_SKETCHBOOK_DIR` | Arduino IDE の設定から自動検出 | `make deploy` |
 
 ROM フォルダには、MAME の既定のレイアウト（`<ROM フォルダ>/rc2014pro/24886009.bin`）で ROM を置く。CP/M 2.2 のシステムトラックも同じ場所（`<ROM フォルダ>/rc2014pro/cpm22-systrack.bin`）に置く。
@@ -302,7 +320,7 @@ Core を開発するときは、リポジトリの `z80/` を Arduino IDE のス
 コマンドは、リポジトリのルート（`Makefile` や `README.md` があるフォルダ）で実行する。
 
 SDCC、MAME、Python 3 をインストールし、PATH に追加しておく。PATH に追加しない場合は、「[設定](#設定)」の方法で場所を指定する。
-GDB は、最初のビルドのときに Core の `tools/gdb` に取得する。
+GDB は、最初のビルドのときに Core の `tools/deps` に取得する。
 
 ### Linux / macOS
 
@@ -320,7 +338,7 @@ cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
 
 ```bat
 z80\tools\fetch-rc2014.bat
-z80\tools\fetch-gdb.bat
+z80\tools\fetch-tools.bat gdb
 xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
 ```
 
@@ -361,7 +379,7 @@ Z80Core/z80/
 ├── cores/z80/          Core（Arduino.h、デフォルト main()）
 ├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ）
 ├── libraries/          同梱ライブラリ（BDOS：CP/M の BDOS を呼ぶ bdos.h とサンプル）
-└── tools/              SDCC のラッパー、ELF の変換ツール、MAME の起動・ROM と GDB の取得スクリプト（gdb/ に GDB を置く）
+└── tools/              SDCC のラッパー、ELF の変換ツール、MAME の起動スクリプト、ツールと ROM の取得スクリプト（deps/ にツールを置く）
 ```
 
 | 要素 | 内容 |
@@ -371,7 +389,7 @@ Z80Core/z80/
 | `cores/z80/` | `Arduino.h`（スケッチに自動インクルードされる）、デフォルト `main()` |
 | `variants/<機種>/` | スタートアップコード（今後、時間管理の機種依存部分、メモリマップ定義） |
 | `libraries/` | 機種のシステムの機能を呼ぶライブラリ（Generic CP/M では `BDOS`）とそのサンプル |
-| `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1`）、ROM と GDB の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`、`fetch-gdb.sh` / `fetch-gdb.bat`）、取得した GDB（`gdb/`） |
+| `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1`）、ROM の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`）、ツールの取得スクリプト（`fetch-tools.sh` / `fetch-tools.bat`）とその一覧（`tools.txt`）、取得したツール（`deps/`） |
 
 今後追加する予定のもの。
 
@@ -415,8 +433,8 @@ Copyright 2026 Hiroaki SHIBUKI
 | 対象 | ライセンス |
 |---|---|
 | [`z80/variants/cpm/crt0.s`](z80/variants/cpm/crt0.s)（SDCC の `crt0.s` と同じ処理を含む） | GPL-2.0-or-later とリンク例外 |
-| [`licenses/`](licenses) の許諾文（配布するツールに入れるもの） | それぞれの文書の条件 |
-| 一緒にインストールされる SDCC、MAME、GDB | それぞれの配布物の `NOTICE.txt` と `licenses/` を参照。0.0.1 と一緒に配布したものに足りなかった許諾文と、ソースの場所は [licenses/0.0.1/](licenses/0.0.1/README.md) にある |
-| 一緒にインストールされる Python 3（Windows・macOS） | [python-build-standalone](https://github.com/astral-sh/python-build-standalone) の配布物をそのまま使う |
+| [`licenses/`](licenses) の許諾文 | それぞれの文書の条件 |
+| 0.0.1 と一緒に配布した SDCC、MAME、GDB | [licenses/0.0.1/](licenses/0.0.1/README.md) に、足りなかった許諾文と、ソースの場所がある |
+| インストールのときにダウンロードされるツール | それぞれのツールのライセンス |
 
 `crt0.s` と SDCC のライブラリはリンク例外付きなので、この Core で作ったプログラムに GPL は及ばない。

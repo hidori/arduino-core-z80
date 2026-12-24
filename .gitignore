@@ -28,7 +28,10 @@ build/
 z80/tools/roms/
 .tools/
 
-# GDB の置き場所（make tools / z80\tools\fetch-gdb.bat、ビルドのときにも取得する）
+# GDB などのツールの置き場所（z80/tools/fetch-tools.sh / fetch-tools.bat。ビルドのときにも取得する）
+z80/tools/deps/
+z80/tools/tmp-*/
+# 以前の版で GDB を置いていた場所（今は使わないので、残っていれば削除してよい）
 z80/tools/gdb/
 
 # ROM イメージ（著作権のため、リポジトリに置かない。誤コミット防止の保険）
