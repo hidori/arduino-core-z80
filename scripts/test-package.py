@@ -362,11 +362,11 @@ class Tester:
         log = os.path.join(self.artifacts, "%s-debug-%s.log" % (phase, scenario.__name__))
         conf = debugcheck.debug_info(self.cli, FQBN, build, sketch, self.env)
         gdb = debugcheck.gdb_path_of(conf)
-        if not os.path.normpath(gdb).startswith(self.tools) or not os.path.exists(gdb):
-            raise Failure("一緒にインストールされた GDB を使っていません：%s" % gdb)
+        if not os.path.normpath(conf["toolchainPath"]).startswith(self.tools) or not os.path.exists(gdb):
+            raise Failure("一緒にインストールされた GDB を使っていません：%s、%s" % (conf["toolchainPath"], gdb))
         breakpoints = [(os.path.join(sketch, f), l) for f, l in
                        test_cpm.SCENARIO_BREAKPOINTS.get(scenario.__name__, [])]
-        s = Session(conf, self.locked, self.env, log)
+        s = Session(conf, self.locked, self.env, log, gdb_cwd=sketch)
         try:
             error = s.start(breakpoints) or scenario(s, sketch)
         finally:

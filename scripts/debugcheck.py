@@ -220,7 +220,7 @@ def debug_info(arduino_cli, fqbn, build, sketch, env):
     r = subprocess.run([arduino_cli, "debug", "--info", "-b", fqbn, "--input-dir", build,
                         sketch, "--format", "json"],
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                       universal_newlines=True)
+                       encoding="utf-8")
     info = json.loads(r.stdout)
     conf = dict(info.get("custom_configs", {}).get("cortex-debug", {}))
     conf.update({
@@ -336,6 +336,13 @@ def _descendants(pid):
     return kids
 
 
+def _mi_path(s):
+    """MI の文字列のパスを、cortex-debug と同じく UTF-8 で読む（英語以外の文字は \\303 のような 8 進数で来る）"""
+    data = re.sub(rb"\\([0-7]{3}|.)", lambda m: bytes([int(m.group(1), 8)]) if len(m.group(1)) == 3 else m.group(1),
+                  s.encode("utf-8", "surrogateescape"))
+    return data.decode("utf-8", "replace")
+
+
 class DebugSession:
     """cortex-debug と同じ形で、サーバーと GDB を動かす。
 
@@ -347,13 +354,15 @@ class DebugSession:
     停止は (理由, ファイル名, 行, アドレス) で表す。
     """
 
-    def __init__(self, conf, cwd, env, log, server_path=None, search_dir=None):
+    def __init__(self, conf, cwd, env, log, server_path=None, search_dir=None, gdb_cwd=None):
+        """gdb_cwd：GDB のカレントフォルダ（IDE ではスケッチのフォルダ）。既定は cwd"""
         self.conf = dict(conf)
         if server_path:
             self.conf["serverpath"] = server_path
         if search_dir is not None:
             self.conf["searchDir"] = search_dir
         self.cwd, self.env = cwd, env
+        self.gdb_cwd = gdb_cwd or cwd
         self.logf = open(log, "ab")
         self.server = self.gdb = None
         self.pids = []
@@ -384,8 +393,9 @@ class DebugSession:
         gdb_cmd = ([gdb_path_of(conf), "-q", "--interpreter=mi2"]
                    + list(conf.get("debuggerArgs") or []) + [conf["executable"]])
         self._log("$ %r" % gdb_cmd)
+        # IDE は、LC_ALL があると C に変えて GDB に引き継ぐ
         self.gdb = subprocess.Popen(gdb_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, cwd=self.cwd)
+                                    stderr=subprocess.STDOUT, cwd=self.gdb_cwd, env=dict(self.env, LC_ALL="C"))
         self.out = _Reader(self.gdb.stdout)
         # gdb.ts の launch の流れ（cortex-debug 1.5.1 のログで確かめた順序）
         self.mi("gdb-version")
@@ -439,6 +449,11 @@ class DebugSession:
                 return None
             reason = re.search(r'reason="([^"]*)"', line)
             fname = re.search(r'file="([^"]*)"', line)
+            full = re.search(r'fullname="([^"]*)"', line)
+            if full and not os.path.exists(_mi_path(full.group(1))):
+                # cortex-debug は、このときソースを表示しない
+                self._log("ソースがありません：%r" % _mi_path(full.group(1)))
+                fname = None
             lno = re.search(r'line="(\d+)"', line)
             addr = re.search(r'addr="(0x[0-9a-fA-F]+)"', line)
             stop = (reason.group(1) if reason else "",
@@ -491,8 +506,7 @@ class DebugSession:
     def variables(self, path):
         """IDE の「変数」の Global と、path のファイルの Static（{名前: 値} を 2 つ）。
         cortex-debug（symbols.ts）と同じく、GDB と同じ場所の objdump の出力から名前を調べる"""
-        gdb = gdb_path_of(self.conf)
-        objdump = os.path.join(os.path.dirname(gdb), os.path.basename(gdb).replace("-gdb", "-objdump"))
+        objdump = os.path.join(self.conf["toolchainPath"], self.conf["toolchainPrefix"] + "-objdump" + (".exe" if os.name == "nt" else ""))
         out = subprocess.run([objdump, "--syms", "-C", "-h", "-w", self.conf["executable"]],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
         found, file = ({}, {}), None

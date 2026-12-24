@@ -805,7 +805,7 @@ GDB_SCRIPT = """\
 # MAME が接続を待ち始めるまで、接続を再試行する（秒）。「デバッグを開始」では、MAME の起動を
 # 待たずに GDB が起動するため（MAME の起動は、初回などに 10 秒を超えることがある）。
 set tcp connect-timeout 120
-
+{cd}
 define z80core-fix-registers
   set tdesc filename {tdesc}
   maintenance flush register-cache
@@ -852,11 +852,21 @@ end
 """
 
 
+# Windows だけで .gdb に入れる設定
+GDB_CD = """
+# GDB のカレントフォルダを移す（IDE はスケッチのフォルダにする）。Windows の GDB は、名前に英語以外の
+# 文字があるフォルダのソースを、.elf にある UTF-8 のパスでは開けず、カレントフォルダから探す。
+# 見つけると、パスを Windows の文字コードで IDE に返すため、IDE がソースを表示できない。
+cd /
+"""
+
+
 def write_gdb_script(path, elf, tdesc, port):
     # Windows の文字コードで書けない文字（説明の日本語）は ? にする
     with open(path, "w", newline="\n", errors="replace") as f:
         f.write(GDB_SCRIPT.format(script=os.path.basename(path), elf=os.path.basename(elf),
-                                  tdesc=os.path.abspath(tdesc).replace("\\", "/"), port=port))
+                                  tdesc=os.path.abspath(tdesc).replace("\\", "/"), port=port,
+                                  cd=GDB_CD if os.name == "nt" else ""))
 
 
 def main(argv):

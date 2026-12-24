@@ -92,17 +92,23 @@ jobs:
           version: "1.6.0"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libegl1 libgl1-mesa-dri
+      # 空白と、英語以外の文字が入ったユーザー名のフォルダにインストールする場合を確かめる
+      # （Windows は、ランナーの文字コードで書ける名前にする）
+      - run: |
+          name="山田 太郎"
+          [ "$RUNNER_OS" != Windows ] || name="Jürgen Müller"
+          echo "WORK=$RUNNER_TEMP/$name" >>"$GITHUB_ENV"
       - name: install
         if: runner.os != 'Windows'
         run: |
           python=python3
           [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$RUNNER_TEMP/test" --files files install
+          $python scripts/test-package.py --work "$WORK" --files files install
       # Git の bash から起動すると、管理者の特権で、書き込めないフォルダにも書けてしまう
       - name: install (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: python scripts/test-package.py --work "$env:RUNNER_TEMP/test" --files files install
+        run: python scripts/test-package.py --work "$env:WORK" --files files install
       - name: go offline
         run: |
           # 取得元に届かないようにする（ジョブの実行に要る接続は残す）
@@ -123,17 +129,17 @@ jobs:
         run: |
           python=python3
           [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$RUNNER_TEMP/test" --files files upgrade
+          $python scripts/test-package.py --work "$WORK" --files files upgrade
       - name: upgrade (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: python scripts/test-package.py --work "$env:RUNNER_TEMP/test" --files files upgrade
+        run: python scripts/test-package.py --work "$env:WORK" --files files upgrade
       # 実行のログと、MAME の画面（ROM とディスクイメージは入らない）
       - if: always()
         uses: actions/upload-artifact@v7
         with:
           name: log-${{ matrix.os }}
-          path: ${{ runner.temp }}/test/artifacts
+          path: ${{ env.WORK }}/artifacts
 
   publish:
     needs: [package, test]

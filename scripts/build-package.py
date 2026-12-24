@@ -65,6 +65,9 @@ PLATFORM_TXT = [
      ["debug.toolchain.path=" + DEPS_BIN]),
 ]
 
+# tools/gdb.sh の書き換え。z80-tools は packages/<PACKAGER>/tools/、Core は packages/<PACKAGER>/hardware/z80/<版>/ に入る
+GDB_SH = ('bin=$(dirname "$0")/deps/bin', 'bin=$(dirname "$0")/../../../../tools/%s/%s/deps/bin')
+
 
 def read(*path):
     with open(os.path.join(ROOT, *path), encoding="utf-8") as f:
@@ -95,11 +98,11 @@ def file_entry(path, url):
     }
 
 
-def distribution_platform_txt(text):
+def rewrite_lines(name, text, rewrites):
     lines = text.split("\n")
-    for old, new in PLATFORM_TXT:
+    for old, new in rewrites:
         if lines.count(old) != 1:
-            raise SystemExit("error: platform.txt に「%s」の行がちょうど 1 つありません" % old)
+            raise SystemExit("error: %s に「%s」の行がちょうど 1 つありません" % (name, old))
         i = lines.index(old)
         lines[i:i + 1] = new
     return "\n".join(lines)
@@ -113,8 +116,10 @@ def add_file(tar, name, data, mtime, mode=0o644):
     tar.addfile(info, io.BytesIO(data))
 
 
-def build_core(version, out):
+def build_core(version, tools_version, out):
     """git で管理している z80/ のファイルと LICENSE から、Core のアーカイブを作る"""
+    rewrites = {"z80/platform.txt": PLATFORM_TXT,
+                "z80/tools/gdb.sh": [(GDB_SH[0], [GDB_SH[1] % (TOOLS, tools_version)])]}
     mtime = int(git("log", "-1", "--format=%ct"))
     root = "z80core-" + version
     path = os.path.join(out, root + ".tar.bz2")
@@ -125,10 +130,12 @@ def build_core(version, out):
             attributes, name = entry.split("\t", 1)
             with open(os.path.join(ROOT, name), "rb") as f:
                 data = f.read()
-            if name == "z80/platform.txt":
-                data = distribution_platform_txt(data.decode("utf-8")).encode("utf-8")
+            if name in rewrites:
+                data = rewrite_lines(name, data.decode("utf-8"), rewrites.pop(name)).encode("utf-8")
             mode = 0o755 if attributes.startswith("100755") else 0o644
             add_file(tar, "%s/%s" % (root, re.sub("^z80/", "", name)), data, mtime, mode)
+    if rewrites:
+        raise SystemExit("error: 書き換えるファイルがありません：%s" % ", ".join(rewrites))
     return path
 
 
@@ -165,7 +172,7 @@ def main():
     core_tag = "z80core-" + version
 
     tools = tools_entry(*build_tools(args.out), core_tag)
-    core = build_core(version, args.out)
+    core = build_core(version, tools["version"], args.out)
     platform = {
         "name": find_one(r"^name=(.+)$", platform_txt, "platform.txt の name"),
         "architecture": "z80",

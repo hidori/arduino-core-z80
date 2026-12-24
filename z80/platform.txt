@@ -12,8 +12,9 @@ version=0.0.3
 # deps/bin/ に書き換える。ツールは、インストールのときに tools/fetch-tools.sh / fetch-tools.ps1 が取得する。）
 compiler.path=
 compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
-# Windows では sdcc.bat（処理は sdcc.ps1）を使う。
-compiler.wrapper.windows="{runtime.platform.path}/tools/sdcc.bat"
+# Windows では sdcc.bat（処理は sdcc.ps1）を使う。空白を含むパスの .bat は、引数にも空白があると
+# 直接は起動できない（cmd が引用符を外してしまう）ため、call で起動する。
+compiler.wrapper.windows=cmd /d /c call "{runtime.platform.path}\tools\sdcc.bat"
 
 # --debug：デバッグ情報（.adb、リンク後の .cdb）を出す。実行形式（.com）は変わらない。
 # プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
@@ -71,7 +72,7 @@ tools.mame.python=
 tools.mame.default_mame=
 tools.mame.default_python=
 tools.mame.upload.pattern="{runtime.platform.path}/tools/run-cpm.sh" "--mame={tools.mame.mame}" "--rom-dir={tools.mame.rom_dir}" "--python={tools.mame.python}" "--default-mame={tools.mame.default_mame}" "--default-python={tools.mame.default_python}" "{build.path}/{build.project_name}.{build.output_ext}" {upload.mame_flags}
-tools.mame.upload.pattern.windows="{runtime.platform.path}/tools/run-cpm.bat" "--mame={tools.mame.mame}" "--rom-dir={tools.mame.rom_dir}" "--python={tools.mame.python}" "--default-mame={tools.mame.default_mame}" "--default-python={tools.mame.default_python}" "{build.path}/{build.project_name}.{build.output_ext}" {upload.mame_flags}
+tools.mame.upload.pattern.windows=cmd /d /c call "{runtime.platform.path}\tools\run-cpm.bat" "--mame={tools.mame.mame}" "--rom-dir={tools.mame.rom_dir}" "--python={tools.mame.python}" "--default-mame={tools.mame.default_mame}" "--default-python={tools.mame.default_python}" "{build.path}/{build.project_name}.{build.output_ext}" {upload.mame_flags}
 
 # デバッグ（IDE の「デバッグを開始」）
 # 「検証」でビルドした後に「デバッグを開始」で、MAME を gdbstub 付きで起動し、GDB を接続する。
@@ -85,6 +86,10 @@ debug.toolchain.prefix=z80-unknown-elf
 # 公式の Core と同じく debug.toolchain.path で GDB のフォルダを指定する
 # （cortex-debug が <prefix>-gdb を探し、Windows では .exe を付ける）。グローバル変数の一覧は、同じ場所の objdump と nm で調べる。
 debug.toolchain.path={runtime.platform.path}/tools/deps/bin/
+# Linux と macOS では、文字コードをそろえて GDB を起動する tools/gdb.sh を使う（起動するのは同じ場所の GDB）
+debug.cortex-debug.custom.gdbPath={tools.gdb.path}
+tools.gdb.path={runtime.platform.path}/tools/gdb.sh
+tools.gdb.path.windows={debug.toolchain.path}z80-unknown-elf-gdb.exe
 debug.server=openocd
 debug.server.openocd.path={tools.gdbserver.path}
 tools.gdbserver.path={runtime.platform.path}/tools/mame-gdbserver.sh

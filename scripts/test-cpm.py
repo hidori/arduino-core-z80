@@ -598,7 +598,7 @@ def debug_flow(work, env, sketch, out, scenario, server_path, search_dir, quiet,
     os.chmod(wrapper, 0o755)
     denv = dict(env, Z80CORE_MAME=wrapper)
     conf = debugcheck.debug_info(ARDUINO_CLI, FQBN, build, sketch, env)
-    s = debugcheck.DebugSession(conf, build, denv, log, server_path, search_dir)
+    s = debugcheck.DebugSession(conf, build, denv, log, server_path, search_dir, gdb_cwd=sketch)
     try:
         error = s.start([(os.path.join(sketch, f), l)
                          for f, l in SCENARIO_BREAKPOINTS.get(scenario.__name__, [])])
