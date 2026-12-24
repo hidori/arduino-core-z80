@@ -116,6 +116,11 @@ mkdir -p "$cfg_dir"
 if [ -z "${ALSA_CONFIG_DIR:-}" ] && [ -f /usr/share/alsa/alsa.conf ]; then
 	export ALSA_CONFIG_DIR=/usr/share/alsa
 fi
+# OS の音の設定が PulseAudio 用のときは、MIDI の準備で、OS の設定にある部品が見つからないというエラーを表示する。
+# MIDI は使わないので、準備させない。
+if [ "$(uname -s)" = Linux ]; then
+	set -- -midiprovider none "$@"
+fi
 
 # CP/M のファイル名（8.3 形式）
 base=$(basename "$com")

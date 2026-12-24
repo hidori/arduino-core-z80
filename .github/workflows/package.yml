@@ -75,8 +75,15 @@ jobs:
     needs: package
     strategy:
       fail-fast: false
+      # 空白と、英語以外の文字が入ったユーザー名（user）のフォルダにインストールする場合を確かめる。
+      # Windows は、英語版と日本語版の文字コードで書ける名前にする。「十」「表」「能」「ソ」は、
+      # 日本語版の文字コードで 2 バイト目が \ と同じになる。
       matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04]
+        include:
+          - {os: windows-2025, user: "Jürgen Müller"}
+          - {os: windows-2025, user: "十河 表能ソ", locale: ja-JP}
+          - {os: macos-15, user: "山田 太郎"}
+          - {os: ubuntu-24.04, user: "山田 太郎"}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -92,12 +99,18 @@ jobs:
           version: "1.6.0"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libegl1 libgl1-mesa-dri
-      # 空白と、英語以外の文字が入ったユーザー名のフォルダにインストールする場合を確かめる
-      # （Windows は、ランナーの文字コードで書ける名前にする）
-      - run: |
-          name="山田 太郎"
-          [ "$RUNNER_OS" != Windows ] || name="Jürgen Müller"
-          echo "WORK=$RUNNER_TEMP/$name" >>"$GITHUB_ENV"
+      # 後のステップで起動するプログラムは、日本語版の Windows と同じ文字コードで動く
+      - if: matrix.locale == 'ja-JP'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage'
+          Set-ItemProperty $key ACP 932
+          Set-ItemProperty $key OEMCP 932
+          Set-Culture ja-JP
+      - if: matrix.locale == 'ja-JP'
+        shell: pwsh
+        run: python -c "import ctypes; k = ctypes.windll.kernel32; assert (k.GetACP(), k.GetOEMCP()) == (932, 932)"
+      - run: echo "WORK=$RUNNER_TEMP/${{ matrix.user }}" >>"$GITHUB_ENV"
       - name: install
         if: runner.os != 'Windows'
         run: |
@@ -138,7 +151,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: log-${{ matrix.os }}
+          name: log-${{ matrix.os }}${{ matrix.locale }}
           path: ${{ env.WORK }}/artifacts
 
   publish:

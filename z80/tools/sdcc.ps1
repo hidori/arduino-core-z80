@@ -85,12 +85,17 @@ if ($bin -ne '') { $env:PATH = $bin.TrimEnd('/', '\') + [IO.Path]::PathSeparator
 
 # SDCC of MSYS2 cannot find its headers and libraries (share\sdcc) by itself when it is started
 # outside MSYS2, so tell it where they are.
+# sdcpp cannot find cc1 from its own path if the path has a character whose second byte is 0x5C
+# (a backslash) in CP932, such as U+5341 or U+8868, so add the folder of cc1 to PATH.
 $sdcc = Get-Command -Name 'sdcc.exe' -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if ($sdcc) {
     $prefix = Split-Path -Parent (Split-Path -Parent $sdcc.Path)
     if ($prefix -and (Test-Path -LiteralPath (Join-Path $prefix 'share\sdcc\lib') -PathType Container)) {
         $env:SDCC_HOME = $prefix
+        $cc1 = Get-Item -Path ([Management.Automation.WildcardPattern]::Escape($prefix) + '\libexec\sdcc\*\*\cc1.exe') |
+            Select-Object -First 1
+        if ($cc1) { $env:PATH += [IO.Path]::PathSeparator + $cc1.DirectoryName }
     }
 }
 
