@@ -416,7 +416,7 @@ Copyright 2026 Hiroaki SHIBUKI
 |---|---|
 | [`z80/variants/cpm/crt0.s`](z80/variants/cpm/crt0.s)（SDCC の `crt0.s` と同じ処理を含む） | GPL-2.0-or-later とリンク例外 |
 | [`licenses/`](licenses) の許諾文（配布するツールに入れるもの） | それぞれの文書の条件 |
-| 一緒にインストールされる SDCC、MAME、GDB | それぞれの配布物の `NOTICE.txt` と `licenses/` を参照。ソースは [GitHub Releases](https://github.com/hidori/arduino-core-z80/releases) にある |
+| 一緒にインストールされる SDCC、MAME、GDB | それぞれの配布物の `NOTICE.txt` と `licenses/` を参照。0.0.1 と一緒に配布したものに足りなかった許諾文と、ソースの場所は [licenses/0.0.1/](licenses/0.0.1/README.md) にある |
 | 一緒にインストールされる Python 3（Windows・macOS） | [python-build-standalone](https://github.com/astral-sh/python-build-standalone) の配布物をそのまま使う |
 
 `crt0.s` と SDCC のライブラリはリンク例外付きなので、この Core で作ったプログラムに GPL は及ばない。
