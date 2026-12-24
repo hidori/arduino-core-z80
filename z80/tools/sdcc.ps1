@@ -83,6 +83,17 @@ if ($bin -ne '' -and -not (Test-Path -LiteralPath (Join-Path $bin 'sdcc.exe') -P
 # The preprocessor of SDCC (sdcpp) searches PATH for its main program (cc1) and the DLLs of it.
 if ($bin -ne '') { $env:PATH = $bin.TrimEnd('/', '\') + [IO.Path]::PathSeparator + $env:PATH }
 
+# SDCC of MSYS2 cannot find its headers and libraries (share\sdcc) by itself when it is started
+# outside MSYS2, so tell it where they are.
+$sdcc = Get-Command -Name 'sdcc.exe' -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if ($sdcc) {
+    $prefix = Split-Path -Parent (Split-Path -Parent $sdcc.Path)
+    if ($prefix -and (Test-Path -LiteralPath (Join-Path $prefix 'share\sdcc\lib') -PathType Container)) {
+        $env:SDCC_HOME = $prefix
+    }
+}
+
 function Tool([string]$name) {
     if ($bin -ne '') { return (Join-Path $bin $name) }
     return $name

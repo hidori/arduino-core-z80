@@ -109,8 +109,10 @@ debug.cortex-debug.custom.overrideGDBServerStartedRegex=mame-gdbserver: started
 debug.cortex-debug.custom.overrideLaunchCommands.0=-gdb-set confirm off
 # 「再起動」と「Reset device」は、公式の Core（monitor reset halt）と同じくマシンをリセットする。
 # MAME はリセットのたびに CP/M を起動し直し、プログラムを読み込み直す（-autoboot_command）。
+# そのあいだ、ROM のモニタがプログラムと同じアドレスを通るので、z80core-restart（.gdb にあるコマンド）で、
+# CP/M が起動するまでブレークポイントを無効にする。
 debug.cortex-debug.custom.overrideRestartCommands.0=-gdb-set confirm off
-debug.cortex-debug.custom.overrideRestartCommands.1=monitor softreset
+debug.cortex-debug.custom.overrideRestartCommands.1=z80core-restart
 # 接続の直後にレジスタ定義を差し替え、切断のときに MAME を終了させる設定
 debug.cortex-debug.custom.debuggerArgs.0=-x
 debug.cortex-debug.custom.debuggerArgs.1={build.path}/{build.project_name}.gdb

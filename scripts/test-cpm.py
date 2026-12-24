@@ -397,7 +397,7 @@ def debug_tests(work, env, gdb_path):
         ("デバッグ/ブレークポイント（BDOS/examples/HelloWorld:16）", examples_hello,
          scenario_tail_call, None),
         ("デバッグ/ステップ・変数・続行・再起動・停止（Debug）", debug, scenario_operations, None),
-        ("デバッグ/スケッチの .c のブレークポイント（multi_file-1/tab-2.c:6）", multi,
+        ("デバッグ/スケッチの .c のブレークポイント（multi_file-1/tab-2.c）", multi,
          scenario_tab, None),
         ("デバッグ/一時停止・実行中のブレークポイント（HelloWorld の loop）", loop,
          scenario_running, None),
@@ -517,6 +517,12 @@ def scenario_operations(s, sketch):
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 13):
         return "再起動（実行中）：Debug.ino:13 で止まるべきが %s" % (stop,)
+    # 別のブレークポイントで止まっているときの再起動。起動し直す途中に、そこで止まらないこと
+    s.add_breakpoint(ino, 31)
+    s.cont()
+    stop = s.wait_stop(30)
+    if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 31):
+        return "続行：Debug.ino:31 で止まるべきが %s" % (stop,)
     s.restart(running=False)
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 13):

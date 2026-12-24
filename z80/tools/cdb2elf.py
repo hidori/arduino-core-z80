@@ -163,6 +163,7 @@ class Debug:
 
     def __init__(self):
         self.lines = []        # (ファイル名, 行, アドレス)
+        self.insns = set()     # 命令がある (モジュール, アドレス)
         self.labels = {}       # シンボル（'G$main' など）→ アドレス
         self.func_end = {}     # 関数のシンボル → 最後の命令のアドレス
         self.functions = {}    # 関数のシンボル → F: 行
@@ -206,7 +207,7 @@ class Debug:
             if len(p) >= 3 and p[2].isdigit():
                 self.lines.append((p[1], int(p[2]), addr))
         elif name.startswith("A$"):
-            return
+            self.insns.add((name.split("$")[1], addr))
         elif name.startswith(("XG$", "XF", "XL")):
             self.func_end[base_name(name[1:])] = addr
         else:
@@ -620,9 +621,12 @@ def function_ranges(dbg, noi, base, code):
             last = dbg.func_end[key]
             op = code[last - base] if base <= last < code_end else 0xC9
             funcs[key] = (start, last + LAST_INSN_LEN.get(op, 1))
-    # 終わりの印（XG）がない関数（__naked など）は、次の関数かシンボルの手前までとする
+    # 終わりの印（XG）がない関数（__naked など）は、次の関数・シンボルか、命令のない行の手前まで
+    # とする。最後の行（} の行）には命令がなく、その後ろには標準ライブラリの、名前のない部分が
+    # 続くことがある。
     bounds = sorted(set([s for s, _ in funcs.values()] +
-                        [v for k, v in noi.items() if "$" not in k] + [code_end]))
+                        [v for k, v in noi.items() if "$" not in k] +
+                        [a for f, _, a in dbg.lines if (f, a) not in dbg.insns] + [code_end]))
     for key in dbg.functions:
         start = dbg.labels.get(key)
         if start is not None and key not in funcs:
@@ -792,7 +796,7 @@ GDB_SCRIPT = """\
 # MAME 0.289 以前の gdbstub は、レジスタ定義の名前が GDB の期待と違い、
 # GDB がレジスタを読み違える。接続の直後にレジスタ定義を差し替える。
 #
-# 接続の直後は、ROM のモニタが 0000h〜7FFFh で動いている。プログラムのアドレスに置いた
+# 接続とリセットの直後は、ROM のモニタが 0000h〜7FFFh で動いている。プログラムのアドレスに置いた
 # ブレークポイントで ROM のコードが止まらないよう、CP/M の CCP（D000h）に来るまで実行してから
 # 制御を返す。
 #
@@ -821,6 +825,18 @@ end
 define target hookpost-extended-remote
   z80core-fix-registers
   z80core-wait-cpm
+end
+
+# IDE の「再起動」と「Reset device」。この後に IDE が続行し、CP/M が起動したらブレークポイントを
+# 有効に戻して、そのまま続行する
+define z80core-restart
+  monitor softreset
+  disable breakpoints
+  tbreak *0xD000
+  commands
+    enable breakpoints
+    continue
+  end
 end
 
 define hook-disconnect

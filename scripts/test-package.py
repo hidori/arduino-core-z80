@@ -334,7 +334,7 @@ class Tester:
         if self.tools not in output.replace("/", os.sep):
             raise Failure("一緒にインストールされた SDCC を使っていません")
         bad = [l for l in output.splitlines()
-               if re.search(r"\berror\b|warning:|警告|\.adb'", l, re.I)]
+               if re.search(r"\berror\b|warning:|-warning-|警告|\.adb'", l, re.I)]
         if bad:
             self.error("ビルドの出力にエラーか警告があります：\n%s\n---- 出力の終わりの部分\n%s"
                        % ("\n".join(bad[:20]), output[-6000:]))
@@ -387,6 +387,7 @@ class Tester:
         multi = os.path.join(sketches, "multi_file-1")
         debug = os.path.join(sketches, "Debug")
         loop = os.path.join(sketches, "HelloWorld")
+        stdlib = os.path.join(sketches, "StdLib")
         if not os.path.isdir(sketches):
             shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "HelloWorld"), hello)
             os.mkdir(new)
@@ -394,6 +395,7 @@ class Tester:
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "multi_file-1"), multi)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Debug"), debug)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "HelloWorld"), loop)
+            shutil.copytree(os.path.join(ROOT, "tests", "cpm", "StdLib"), stdlib)
 
         hello_build, output = self.compile(hello, phase + "-example")
         fetched = "24886009.BIN" in output
@@ -402,6 +404,7 @@ class Tester:
         multi_build, _ = self.compile(multi, phase)
         debug_build, _ = self.compile(debug, phase)
         loop_build, _ = self.compile(loop, phase)
+        self.compile(stdlib, phase)
         self.attempt(self.debug, "ブレークポイントなし", hello, hello_build,
                      test_cpm.scenario_no_breakpoint, phase)
         self.attempt(self.debug, "スケッチの .c のブレークポイント", multi, multi_build,

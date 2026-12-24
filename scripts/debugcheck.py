@@ -29,6 +29,7 @@ import threading
 import time
 
 LINE_RE = re.compile(r"L:C\$([^$]+)\$(\d+)\$[^:]*:([0-9A-Fa-f]+)$")
+INSN_RE = re.compile(r"L:A\$[^:]*:([0-9A-Fa-f]+)$")
 LABEL_RE = re.compile(r"L:(X?)(G\$[^$]+|F[^$]+\$[^$]+)\$0\$0:([0-9A-Fa-f]+)$")
 FUNC_RE = re.compile(r"F:(G\$[^$]+|F[^$]+\$[^$]+)\$")
 
@@ -41,15 +42,19 @@ SERVER_TIMEOUT = 10          # backend/server.ts の SERVER_TIMEOUT（ミリ秒�
 
 
 def _read_debug_info(build):
-    """.cdb から行の記録と関数の範囲、.cdb と .adb から関数の一覧を読む"""
+    """.cdb から行の記録・関数の範囲・命令のアドレス、.cdb と .adb から関数の一覧を読む"""
     cdb = glob.glob(os.path.join(build, "*.ino.cdb"))[0]
-    recs, starts, ends, funcs = [], {}, {}, set()
+    recs, starts, ends, insns, funcs = [], {}, {}, [], set()
     with open(cdb, errors="replace") as f:
         for line in f:
             line = line.strip()
             m = LINE_RE.match(line)
             if m:
                 recs.append((m.group(1), int(m.group(2)), int(m.group(3), 16)))
+                continue
+            m = INSN_RE.match(line)
+            if m:
+                insns.append(int(m.group(1), 16))
                 continue
             m = LABEL_RE.match(line)
             if m:
@@ -66,20 +71,20 @@ def _read_debug_info(build):
                 if m:
                     funcs.add(m.group(1))
     starts = {k: v for k, v in starts.items() if k in funcs}
-    return recs, starts, ends
+    return recs, starts, ends, insns
 
 
-def _function_ranges(starts, ends):
+def _function_ranges(starts, ends, insns):
     """関数 → (先頭, 最後の命令のアドレス)。最後の印（XG/XF）がない関数（__naked）は
-    次の関数の手前まで（最後の命令は分からないので None）"""
+    次の関数の手前にある最後の命令まで"""
     ordered = sorted(starts.items(), key=lambda x: x[1])
     ranges = {}
     for i, (name, start) in enumerate(ordered):
         if name in ends:
             ranges[name] = (start, ends[name], True)
         else:
-            nxt = ordered[i + 1][1] - 1 if i + 1 < len(ordered) else start
-            ranges[name] = (start, nxt, False)
+            limit = ordered[i + 1][1] if i + 1 < len(ordered) else 0x10000
+            ranges[name] = (start, max([a for a in insns if start <= a < limit] + [start]), False)
     return ranges
 
 
@@ -130,12 +135,12 @@ def _line_table(gdb, elf):
 def check_lines(gdb, build):
     """行の対応のずれを、説明の文字列のリストで返す（空ならずれなし）"""
     elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
-    recs, starts, ends = _read_debug_info(build)
+    recs, starts, ends, insns = _read_debug_info(build)
     # SDCC は、.cdb のファイル名の英数字と . 以外を _ に変えるため、GDB の行表のファイル名に戻す
     table = _line_table(gdb, elf)
     names = {re.sub(r"[^A-Za-z0-9.]", "_", row[0]): row[0] for row in table}
     recs = [(names.get(f, f), line, addr) for f, line, addr in recs]
-    ranges = _function_ranges(starts, ends)
+    ranges = _function_ranges(starts, ends, insns)
     problems = []
 
     # 関数ごとの行の記録と、関数のファイル（関数の中の行の記録が最も多いファイル）

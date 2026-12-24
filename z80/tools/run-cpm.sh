@@ -111,6 +111,12 @@ else
 fi
 mkdir -p "$cfg_dir"
 
+# Linux で一緒にインストールされる MAME は、音の設定（ALSA）を OS のものとは別の場所で探し、
+# 見つからないとエラーを表示する。OS の設定を使わせる。
+if [ -z "${ALSA_CONFIG_DIR:-}" ] && [ -f /usr/share/alsa/alsa.conf ]; then
+	export ALSA_CONFIG_DIR=/usr/share/alsa
+fi
+
 # CP/M のファイル名（8.3 形式）
 base=$(basename "$com")
 # _ は、CP/M の CCP がコマンド名の区切りとして扱うため除く（sketch_dec24a → SKETCHDE）
