@@ -40,6 +40,16 @@
 
 $ErrorActionPreference = 'Stop'
 
+# Arduino IDE / CLI read the messages in UTF-8, but PowerShell writes them in the code page of the
+# console, so set the encoding, and write the messages that have the path of a folder to [Console].
+$utf8 = New-Object Text.UTF8Encoding($false)
+if ([Console]::IsOutputRedirected) {
+    [Console]::SetOut((New-Object IO.StreamWriter([Console]::OpenStandardOutput(), $utf8) -Property @{ AutoFlush = $true }))
+}
+if ([Console]::IsErrorRedirected) {
+    [Console]::SetError((New-Object IO.StreamWriter([Console]::OpenStandardError(), $utf8) -Property @{ AutoFlush = $true }))
+}
+
 function Fail([string]$msg) {
     [Console]::Error.WriteLine("run-cpm: $msg")
     exit 1
@@ -118,8 +128,8 @@ $systrack = Join-Path $romset 'cpm22-systrack.bin'
 $hasRom = (Test-Path -LiteralPath (Join-Path $romset '24886009.bin') -PathType Leaf) -or
     (Test-Path -LiteralPath (Join-Path $romdir 'rc2014pro.zip') -PathType Leaf)
 if (-not $hasRom -or -not (Test-Path -LiteralPath $systrack -PathType Leaf)) {
-    Write-Output "Downloading the RC2014 ROM and the CP/M system track to the ROM folder ($romdirFrom): $romdir"
-    & (Join-Path $PSScriptRoot 'fetch-rc2014.ps1') $romdir
+    [Console]::Out.WriteLine("Downloading the RC2014 ROM and the CP/M system track to the ROM folder ($romdirFrom): $romdir")
+    & (Join-Path $PSScriptRoot 'fetch-rc2014.ps1') $romdir | ForEach-Object { [Console]::Out.WriteLine($_) }
     if ($LASTEXITCODE -ne 0) {
         Fail "failed to download to the ROM folder ($romdirFrom): $romdir (see the message above)"
     }

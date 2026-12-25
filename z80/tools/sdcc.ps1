@@ -10,6 +10,7 @@
 #   cc   --bin=<DIR> <sdcc options...> <source> -o <object>
 #   pp   --bin=<DIR> <sdcc options...> <source> -o <output>
 #   as   --bin=<DIR> <source> <object>
+#   ar   --bin=<DIR> <archive> <object>
 #   link --bin=<DIR> <sdcc options...> <inputs...> -o <output .ihx>
 #   com  --bin=<DIR> <input .ihx> <output .com>
 #   hex  <input .ihx> <output .hex>
@@ -42,6 +43,16 @@
 # as Arduino CLI passed them, this script reads the process command line.
 
 $ErrorActionPreference = 'Stop'
+
+# Arduino IDE / CLI read the messages in UTF-8, but PowerShell writes them in the code page of the
+# console, so set the encoding, and write the messages that have the path of a folder to [Console].
+$utf8 = New-Object Text.UTF8Encoding($false)
+if ([Console]::IsOutputRedirected) {
+    [Console]::SetOut((New-Object IO.StreamWriter([Console]::OpenStandardOutput(), $utf8) -Property @{ AutoFlush = $true }))
+}
+if ([Console]::IsErrorRedirected) {
+    [Console]::SetError((New-Object IO.StreamWriter([Console]::OpenStandardError(), $utf8) -Property @{ AutoFlush = $true }))
+}
 
 function Fail([string]$msg) {
     [Console]::Error.WriteLine("sdcc.ps1: $msg")
@@ -193,6 +204,14 @@ switch ($cmd) {
         }
         exit $code
     }
+    'ar' {
+        if ($rest.Length -ne 2) { Fail "invalid arguments for ar" }
+        # sdar receives the paths in the ANSI code page, but reads them in the encoding of LC_ALL,
+        # LANG (set by Git Bash) or the regional format of the user. "C" means the ANSI code page.
+        $env:LC_ALL = 'C'
+        Invoke-Tool 'sdar' @('rc', $rest[0], $rest[1])
+        exit 0
+    }
     'link' {
         # The SDCC linker decides the file type by its extension,
         # so pass .o as .rel and .a as .lib.
@@ -246,7 +265,7 @@ switch ($cmd) {
         if (-not $gdbBin) { $gdbBin = Join-Path $PSScriptRoot 'deps\bin' }
         if (-not (Test-Path -LiteralPath (Join-Path $gdbBin 'z80-unknown-elf-gdb.exe') -PathType Leaf)) {
             Write-Output 'Downloading the GDB for debugging'
-            & (Join-Path $PSScriptRoot 'fetch-tools.ps1') gdb
+            & (Join-Path $PSScriptRoot 'fetch-tools.ps1') gdb | ForEach-Object { [Console]::Out.WriteLine($_) }
             if ($LASTEXITCODE -ne 0) {
                 [Console]::Error.WriteLine("sdcc.ps1: warning: failed to download the GDB (Start Debugging fails without the GDB)")
             }
@@ -257,8 +276,8 @@ switch ($cmd) {
         if (((-not (Test-Path -LiteralPath (Join-Path $set '24886009.bin') -PathType Leaf)) -and
              (-not (Test-Path -LiteralPath (Join-Path $romdir 'rc2014pro.zip') -PathType Leaf))) -or
             (-not (Test-Path -LiteralPath (Join-Path $set 'cpm22-systrack.bin') -PathType Leaf))) {
-            Write-Output "Downloading the RC2014 ROM and the CP/M system track: $romdir"
-            & (Join-Path $PSScriptRoot 'fetch-rc2014.ps1') $romdir
+            [Console]::Out.WriteLine("Downloading the RC2014 ROM and the CP/M system track: $romdir")
+            & (Join-Path $PSScriptRoot 'fetch-rc2014.ps1') $romdir | ForEach-Object { [Console]::Out.WriteLine($_) }
             if ($LASTEXITCODE -ne 0) {
                 [Console]::Error.WriteLine("sdcc.ps1: warning: failed to download the ROM: $romdir (upload downloads it again)")
             }

@@ -35,7 +35,9 @@ recipe.S.o.pattern={compiler.wrapper} as "--bin={compiler.path}" "{source_file}"
 recipe.preproc.macros={compiler.wrapper} pp "--bin={compiler.path}" {compiler.c.flags} {compiler.defines} {build.extra_flags} {compiler.c.extra_flags} {includes} "{source_file}" -o "{preprocessed_file_path}"
 
 # アーカイブ
+# Windows の sdar は、環境変数 LANG や地域の設定によって、英語以外の文字のフォルダを使えない。sdcc.ps1 で LC_ALL=C にして実行する。
 recipe.ar.pattern="{compiler.path}sdar" rc "{archive_file_path}" "{object_file}"
+recipe.ar.pattern.windows={compiler.wrapper} ar "--bin={compiler.path}" "{archive_file_path}" "{object_file}"
 
 # リンク。スタートアップはバリアントの crt0.s をリンク前にアセンブルし、先頭に置く。
 recipe.hooks.linking.prelink.1.pattern={compiler.wrapper} as "--bin={compiler.path}" "{build.variant.path}/{build.crt0}" "{build.path}/crt0.rel"

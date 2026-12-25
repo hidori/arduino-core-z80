@@ -258,6 +258,8 @@ class Tester:
             # ターミナルと同じ文字コードにする。macOS の sh（bash 3.2）は、このとき「$name（」のように
             # 変数名のすぐ後にある日本語を、変数名の一部として扱う
             env["LC_ALL"] = "en_US.UTF-8"
+        if os.name == "nt":
+            env["LANG"] = "ja_JP.UTF-8"     # Git Bash から起動すると設定されている
         self.env = env
         self.errors = 0
 
@@ -306,10 +308,13 @@ class Tester:
         cmd = [self.cli] + args
         print("$ arduino-cli " + " ".join(args), flush=True)
         log = os.path.join(self.artifacts, name + ".log")
+        # Windows では IDE と同じように、端末のない状態で実行する（端末があると、その端末の
+        # 文字コードが使われ、Windows の文字コードで起きる問題を見つけられない）
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         with open(log, "wb") as f:
             try:
                 code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=self.env,
-                                      cwd=self.locked, timeout=timeout).returncode
+                                      cwd=self.locked, timeout=timeout, creationflags=flags).returncode
             except subprocess.TimeoutExpired:
                 code = "%d 秒で打ち切り" % timeout
         with open(log, encoding="utf-8", errors="replace") as f:
@@ -333,6 +338,8 @@ class Tester:
                           "%s-compile-%s" % (phase, name))
         if self.tools not in output.replace("/", os.sep):
             raise Failure("一緒にインストールされた SDCC を使っていません")
+        if "\ufffd" in output:
+            self.error("ビルドの出力に、UTF-8 でない文字があります\n" + output[-6000:])
         bad = [l for l in output.splitlines()
                if re.search(r"\berror\b|warning:|-warning-|警告|\.adb'", l, re.I)]
         if bad:
