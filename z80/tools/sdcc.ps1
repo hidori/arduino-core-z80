@@ -120,6 +120,38 @@ function Invoke-Tool([string]$name, [string[]]$toolArgs) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
+# The debugger of Arduino IDE starts objdump and nm by itself to list the global variables. They receive
+# the path of the ELF file in the ANSI code page, but read it in the encoding of LC_ALL or LANG (the IDE has
+# the same variables as this script), so the list is empty if the encoding is UTF-8 (Git Bash sets LANG)
+# and the path is not ASCII. In that case, make their code page UTF-8 with activeCodePage in the manifest.
+# They are the copies that fetch-tools.ps1 made of objdump.exe and nm.exe; the originals are not changed.
+function Set-SymbolToolEncoding([string]$dir) {
+    $locale = @($env:LC_ALL, $env:LC_CTYPE, $env:LANG) | Where-Object { $_ } | Select-Object -First 1
+    $utf8 = "$locale" -match '\.utf-?8$'
+    $mark = Join-Path $dir 'z80-unknown-elf-utf8'
+    if ($utf8 -eq (Test-Path -LiteralPath $mark)) { return }
+    $manifest = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">' +
+        '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>' +
+        '<requestedExecutionLevel level="asInvoker"/></requestedPrivileges></security></trustInfo>' +
+        '<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>' +
+        '<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>' +
+        '</windowsSettings></application></assembly>'
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($name in 'objdump', 'nm') {
+        $data = [IO.File]::ReadAllBytes((Join-Path $dir "$name.exe"))
+        if ($utf8) {
+            $text = $latin1.GetString($data)
+            $start = $text.IndexOf('<?xml version="1.0"', [StringComparison]::Ordinal)
+            $end = $text.IndexOf('</assembly>', [Math]::Max($start, 0), [StringComparison]::Ordinal) + 11
+            if ($start -lt 0 -or $end - $start -lt $manifest.Length) { throw "no manifest to change: $name.exe" }
+            $latin1.GetBytes($manifest.PadRight($end - $start)).CopyTo($data, $start)
+        }
+        [IO.File]::WriteAllBytes((Join-Path $dir "z80-unknown-elf-$name.exe"), $data)
+    }
+    if ($utf8) { [IO.File]::WriteAllText($mark, '') } else { Remove-Item -LiteralPath $mark }
+}
+
 switch ($cmd) {
     { $_ -eq 'cc' -or $_ -eq 'pp' } {
         # Replace the sketch source (.cpp, or .cpp.merged used for prototype
@@ -268,6 +300,13 @@ switch ($cmd) {
             & (Join-Path $PSScriptRoot 'fetch-tools.ps1') gdb | ForEach-Object { [Console]::Out.WriteLine($_) }
             if ($LASTEXITCODE -ne 0) {
                 [Console]::Error.WriteLine("sdcc.ps1: warning: failed to download the GDB (Start Debugging fails without the GDB)")
+            }
+        }
+        if (Test-Path -LiteralPath (Join-Path $gdbBin '..\packages') -PathType Leaf) {
+            try {
+                Set-SymbolToolEncoding $gdbBin
+            } catch {
+                [Console]::Error.WriteLine("sdcc.ps1: warning: the global variables may not be listed when debugging: $_")
             }
         }
         $romdir = $optRomDir

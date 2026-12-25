@@ -507,7 +507,8 @@ class DebugSession:
         """IDE の「変数」の Global と、path のファイルの Static（{名前: 値} を 2 つ）。
         cortex-debug（symbols.ts）と同じく、GDB と同じ場所の objdump の出力から名前を調べる"""
         objdump = os.path.join(self.conf["toolchainPath"], self.conf["toolchainPrefix"] + "-objdump" + (".exe" if os.name == "nt" else ""))
-        out = subprocess.run([objdump, "--syms", "-C", "-h", "-w", self.conf["executable"]],
+        # 環境変数は IDE と同じ（Windows の objdump は、LANG などの文字コードでパスを読む）
+        out = subprocess.run([objdump, "--syms", "-C", "-h", "-w", self.conf["executable"]], env=self.env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
         found, file = ({}, {}), None
         for line in out.decode("utf-8", "replace").splitlines():
