@@ -26,7 +26,7 @@ GDB と MAME は直接つながず、このスクリプトが間に入って中�
 
 GDB が切断したとき、IDE がこのスクリプトを終わらせたとき（起動の途中の「デバッグを停止」など）、
 IDE が終了したときは、MAME を終了させる。MAME が先に終わったとき（ウィンドウを閉じたときなど）は、
-デバッグも終わらせる（Link.finish）。
+デバッグも終わらせる（Link.finish、Link.notify）。
 """
 
 import hashlib
@@ -45,6 +45,7 @@ PORT_TIMEOUT = 9.0       # ポートが空くのを待つ秒数（cortex-debug �
 GDB_TIMEOUT = 120.0      # GDB の接続を待つ秒数
 SAME_TIME = 2.0          # 同じプログラムのデバッグが、これだけ続いていれば、デバッグ中とみなす（秒）
 WAIT_TIME = 0.5          # ほかのデバッグが交代を待っていれば、これだけ待ってからあきらめる（秒）
+QUIET_TIME = 0.5         # GDB がこれだけ何も要求しなければ、IDE の操作が済んだとみなす（秒）
 EXIT_TIME = 1.0          # GDB が切断した後、MAME が自分で終わるのを待つ秒数
 TICK = 0.05              # 状態を調べる間隔（秒）
 
@@ -401,17 +402,26 @@ class Link:
     # その定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
     # PC までの 12 個にする（途中で MAME の代わりに答えるとき、GDB は長さが違うとエラーにする）
     REGISTERS = b"0000" * 11 + b"00d0"
+    # .gdb の z80core-watch-end が送る要求。終わることを知らせる接続のポートを答える
+    WATCH = b"qz80core.end"
 
     def __init__(self, gdb, mame=None):
         """mame は MAME との接続。None なら、始めてすぐ終わるプログラムに見せる"""
         self.gdb, self.mame = gdb, mame
         self.closed = False          # GDB が切断したか、プログラムの終了を求めた
         self.boot = True             # CP/M の起動待ち（.gdb の最初の続行）が終わっていない
+        self.launched = False        # その後、IDE がプログラムの実行を始めた
+        self.asked = time.monotonic()    # GDB が最後に要求した時刻
         self.request = None          # GDB が答えを待っている要求
         self.received = b""
         self.lock = threading.Lock()
         with open(self.DEFINITION, "rb") as f:
             self.definition = f.read()
+        self.notice = socket.socket()    # 終わることを GDB に知らせる接続（.gdb の z80core-watch-end）
+        self.notice.bind(("127.0.0.1", 0))
+        self.notice.listen(1)
+        self.notice.setblocking(False)
+        self.noticed = None
         for s in (gdb, mame):
             if s:
                 s.settimeout(None)
@@ -429,11 +439,22 @@ class Link:
         """MAME が終わったので、代わりに答える。
 
         起動の途中とプログラムの実行中なら、ここでデバッグが終わる。止まっていれば、GDB は何かを要求するまで
-        答えを受け取らないので、次に IDE で続行・ステップ・停止をしたときに終わる。"""
+        答えを受け取らないので、notify で続行させる。"""
         with self.lock:
             self.mame = None
             if self.request is not None:
                 self._answer(self.request)
+
+    def notify(self):
+        """finish の後、GDB が止まったままなら、続行させる。GDB は、この知らせを受け取ると続行し、
+        プログラムの正常終了の答えを受け取る。IDE が始める前と、IDE の操作の途中では、知らせない"""
+        if self.noticed or not self.launched or time.monotonic() - self.asked < QUIET_TIME:
+            return
+        try:
+            self.noticed = self.notice.accept()[0]
+            self.noticed.sendall(b"!")
+        except OSError:
+            pass                     # Python が使えない GDB は、接続していない
 
     def _read_gdb(self):
         try:
@@ -443,14 +464,25 @@ class Link:
                     break
                 with self.lock:
                     self.received += data
+                    data = b""           # MAME に渡すもの
                     while True:
                         m = re.search(rb"\$([^#]*)#[0-9a-fA-F]{2}", self.received)
                         if not m:
                             break
-                        self.received = self.received[m.end():]
                         self.request = m.group(1)
-                        if not self.mame:
+                        self.asked = time.monotonic()
+                        if self._runs(self.request) and not self.boot:
+                            self.launched = True
+                        mine = not self.mame or self.request == self.WATCH
+                        data += self.received[:m.start() if mine else m.end()]
+                        self.received = self.received[m.end():]
+                        if mine:
                             self._answer(self.request)
+                    rest = self.received.find(b"$")      # 途中まで届いた要求は、残りを待つ
+                    if rest < 0:
+                        rest = len(self.received)
+                    data += self.received[:rest]
+                    self.received = self.received[rest:]
                     if self.mame:
                         try:
                             self.mame.sendall(data)
@@ -488,6 +520,8 @@ class Link:
 
     def _reply(self, request):
         command = request[:1]
+        if request == self.WATCH:
+            return b"%d" % self.notice.getsockname()[1]
         if self._runs(request):
             if self.boot:
                 self.boot = False
@@ -538,7 +572,7 @@ def main(argv):
     turn = Turn(com)
     begin = time.monotonic()
     gdb = machine = link = role = mame = None
-    ready = False
+    ready = ended = False
     try:
         while wanted() and not (link and link.closed):
             if gdb:
@@ -579,8 +613,11 @@ def main(argv):
                     turn.end()
                     if link:
                         link.finish()
+                        ended = True
             if role is False and gdb and not link:
                 link = Link(gdb)
+            if ended:
+                link.notify()
     finally:
         turn.ending()
         if machine:

@@ -623,7 +623,7 @@ def scenario_again(s, sketch):
         stop = first.step("exec-step")
         if not stop or stop[:3] != at13:
             return "起動の途中の開始の後のステップイン：Debug.ino:13 で止まるべきが %s" % (stop,)
-        # プログラムが変わった後の開始：新しいプログラムで始まり、前のデバッグは続行すると終わる
+        # プログラムが変わった後の開始：新しいプログラムで始まり、一時停止中の前のデバッグは自分で終わる
         com = next(f for f in s.conf["configFiles"] if f.endswith(".com"))
         with open(com, "rb") as f:
             program = f.read()
@@ -637,17 +637,14 @@ def scenario_again(s, sketch):
                 f.write(program)
         if stops != [at19]:
             return "プログラムが変わった後の開始：Debug.ino:19 で止まるべきが %s" % stops
-        first.cont()
         stop = first.wait_stop(10)
         if not stop or stop[:3] != ended:
             return "プログラムが変わった後の開始：前のデバッグが正常に終わるべきが %s" % (stop,)
-        # 実行中に MAME が終わると（ウィンドウを閉じるなど）、デバッグも正常に終わる
+        # MAME が終わると（ウィンドウを閉じるなど）、一時停止中でも実行中でも、デバッグも正常に終わる
         if new.kill_mame():
-            new.delete_breakpoint(ino, 19)
-            new.cont()
             stop = new.wait_stop(10)
             if not stop or stop[:3] != ended:
-                return "MAME が終わった後の続行：デバッグが正常に終わるべきが %s" % (stop,)
+                return "一時停止中に MAME が終わったとき：デバッグが正常に終わるべきが %s" % (stop,)
             running = another()
             running.start()
             time.sleep(8)

@@ -823,13 +823,58 @@ define z80core-wait-cpm
   continue
 end
 
+# 「デバッグを開始」で、デバッグが一時停止中に終わるとき（新しいプログラムのデバッグが始まったときと、
+# MAME のウィンドウを閉じたとき）は、GDB に続行させる。GDB は止まっている間、接続先が終わっても
+# 気付かず、終わったデバッグが IDE の一覧に残るため。終わることは、tools/mame-gdbserver.py が、
+# 要求 qz80core.end に答えるポートの接続で知らせる（MAME に直接つないだときは、答えがない）。
+# $_streq は、Python が使える GDB にだけある。Python の部分は、文字コードによらず読めるように英数字だけで書く。
+if ! $_isvoid($_streq)
+  python
+import socket
+import threading
+
+
+def z80core_finish():
+    thread = gdb.selected_thread()
+    if thread and thread.is_stopped():
+        gdb.execute("continue")
+
+
+def z80core_wait_end(notice):
+    try:
+        if notice.recv(1):
+            gdb.post_event(z80core_finish)
+    except OSError:
+        pass
+
+
+def z80core_watch_end():
+    try:
+        port = gdb.selected_inferior().connection.send_packet("qz80core.end")
+        if not port:
+            return
+        notice = socket.create_connection(("127.0.0.1", int(port)))
+    except (gdb.error, OSError):
+        return
+    getattr(gdb, "Thread", threading.Thread)(target=z80core_wait_end, args=(notice,), daemon=True).start()
+  end
+end
+
+define z80core-watch-end
+  if ! $_isvoid($_streq)
+    python z80core_watch_end()
+  end
+end
+
 define target hookpost-remote
   z80core-fix-registers
+  z80core-watch-end
   z80core-wait-cpm
 end
 
 define target hookpost-extended-remote
   z80core-fix-registers
+  z80core-watch-end
   z80core-wait-cpm
 end
 
