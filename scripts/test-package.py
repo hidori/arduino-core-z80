@@ -422,6 +422,8 @@ class Tester:
                      test_cpm.scenario_operations, phase)
         self.attempt(self.debug, "一時停止・実行中のブレークポイント", loop, loop_build,
                      test_cpm.scenario_running, phase)
+        self.attempt(self.debug, "「デバッグを開始」の連打・デバッグ中の開始", debug, debug_build,
+                     test_cpm.scenario_again, phase)
 
         after = self.tree(version)
         if after != before:

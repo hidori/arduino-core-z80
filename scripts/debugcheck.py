@@ -343,6 +343,11 @@ def _mi_path(s):
     return data.decode("utf-8", "replace")
 
 
+def free_port():
+    """サーバーに渡せる空きポート"""
+    return _free_ports(3)
+
+
 class DebugSession:
     """cortex-debug と同じ形で、サーバーと GDB を動かす。
 
@@ -373,11 +378,11 @@ class DebugSession:
         self.logf.write((text + "\n").encode())
         self.logf.flush()
 
-    def start(self, breakpoints=()):
+    def start(self, breakpoints=(), port=None):
         """サーバーを起動して GDB を接続し、ブレークポイントを置いて実行を始める。
-        エラーの文字列か None を返す"""
+        port は、サーバーに渡すポート（既定は空きポート）。エラーの文字列か None を返す"""
         conf = self.conf
-        port = _free_ports(3)
+        port = port or _free_ports(3)
         server_cmd = [conf["serverpath"]] + server_arguments(conf, port, self.cwd)
         self._log("$ %r" % server_cmd)
         self.server = subprocess.Popen(server_cmd, stdout=subprocess.PIPE,
@@ -388,8 +393,6 @@ class DebugSession:
         if self.srv_out.wait(lambda l: started.search(l), SERVER_TIMEOUT) is None:
             return ("サーバーの起動の印が %d 秒以内に出ません（cortex-debug はここで打ち切る）"
                     % SERVER_TIMEOUT)
-        if os.path.isdir("/proc"):
-            self.pids = _descendants(self.server.pid)
         gdb_cmd = ([gdb_path_of(conf), "-q", "--interpreter=mi2"]
                    + list(conf.get("debuggerArgs") or []) + [conf["executable"]])
         self._log("$ %r" % gdb_cmd)
@@ -544,6 +547,8 @@ class DebugSession:
             self.mi("exec-interrupt")
             self.out.wait(lambda l: l.startswith("*stopped"), 10)
             self._flush()
+        if os.path.isdir("/proc"):
+            self.pids = _descendants(self.server.pid)
         self.mi("break-delete")
         self.mi("target-disconnect")
         try:
@@ -555,6 +560,16 @@ class DebugSession:
         while time.monotonic() < deadline and _process_exists(self.pids):
             time.sleep(0.2)
         return not _process_exists(self.pids) if self.pids else None
+
+    def kill_mame(self):
+        """MAME だけを終わらせる（ウィンドウを閉じる代わり）。Linux 以外では何もせず、False を返す"""
+        if not os.path.isdir("/proc"):
+            return False
+        for p in _descendants(self.server.pid):
+            with open("/proc/%d/cmdline" % p, "rb") as f:
+                if f.read().split(b"\0")[1:2] == [b"rc2014pro"]:
+                    os.kill(p, 9)
+        return True
 
     def close(self):
         if self.gdb and self.gdb.poll() is None:

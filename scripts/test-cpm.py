@@ -47,6 +47,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -401,6 +402,9 @@ def debug_tests(work, env, gdb_path):
          scenario_tab, None),
         ("デバッグ/一時停止・実行中のブレークポイント（HelloWorld の loop）", loop,
          scenario_running, None),
+        ("デバッグ/「デバッグを開始」の連打・デバッグ中の開始（Debug）", debug, scenario_again, None),
+        ("デバッグ/「デバッグを開始」の連打・デバッグ中の開始（Windows と同じ引数、pwsh）", debug,
+         scenario_again, "windows"),
         ("デバッグ/Windows と同じ引数（pwsh、MAME の出力なし）", debug, scenario_breakpoint13,
          "windows"),
         ("デバッグ/MAME の起動が %d 秒遅い（初回の起動）" % SLOW_START, debug,
@@ -560,6 +564,104 @@ def scenario_running(s, sketch):
     return check_stop(s, True)
 
 
+def scenario_again(s, sketch):
+    """「デバッグを開始」を続けて押したときと、デバッグ中にもう一度押したとき。
+    IDE は、押すたびに新しいデバッグを始め、続けて押すと同じポートを渡すことがある"""
+    ino = os.path.join(sketch, "Debug.ino")
+    at19, at13 = ("breakpoint-hit", "Debug.ino", 19), ("end-stepping-range", "Debug.ino", 13)
+    others = []
+
+    def another():
+        others.append(type(s)(s.conf, s.cwd, s.env, "%s-%d.log" % (os.path.splitext(s.logf.name)[0], len(others) + 2),
+                              gdb_cwd=s.gdb_cwd))
+        return others[-1]
+
+    def start_together(sessions, gap=0.15):
+        """同じポートで gap 秒ごとに始め、それぞれの最初の停止を返す"""
+        port, results = debugcheck.free_port(), [None] * len(sessions)
+
+        def run(i, x):
+            results[i] = x.start([(ino, 19)], port) or x.wait_stop(60)
+        threads = [threading.Thread(target=run, args=a) for a in enumerate(sessions)]
+        for t in threads:
+            t.start()
+            time.sleep(gap)
+        for t in threads:
+            t.join()
+        return [r[:3] if isinstance(r, tuple) else r for r in results]
+
+    try:
+        stop = s.wait_stop(60)
+        if not stop or stop[:3] != at19:
+            return "開始：Debug.ino:19 で止まるべきが %s" % (stop,)
+        # デバッグ中の開始：新しいほうだけが正常に終わり、前のデバッグは続けられる
+        ended = ("exited-normally", None, None)
+        stops = start_together([another(), another()])
+        if stops != [ended, ended]:
+            return "デバッグ中の開始：新しいデバッグが正常に終わるべきが %s" % stops
+        stop = s.step("exec-step")
+        if not stop or stop[:3] != at13:
+            return "デバッグ中の開始の後のステップイン：Debug.ino:13 で止まるべきが %s" % (stop,)
+        # 停止の直後の、続けて 3 回の開始：1 つだけが MAME につながる
+        error = check_stop(s, False)
+        if error:
+            return error
+        three = [another() for _ in range(3)]
+        stops = start_together(three)
+        if sorted(stops, key=str) != sorted([at19, ended, ended], key=str):
+            return "続けて 3 回の開始：1 つだけが Debug.ino:19 で止まるべきが %s" % stops
+        first = three[stops.index(at19)]
+        # 起動の途中の、続けて 3 回の開始：最後のものだけが MAME につながる
+        error = check_stop(first, False)
+        if error:
+            return error
+        three = [another() for _ in range(3)]
+        stops = start_together(three, 2)
+        if stops != [ended, ended, at19]:
+            return "起動の途中の開始：最後のものだけが Debug.ino:19 で止まるべきが %s" % stops
+        first = three[2]
+        stop = first.step("exec-step")
+        if not stop or stop[:3] != at13:
+            return "起動の途中の開始の後のステップイン：Debug.ino:13 で止まるべきが %s" % (stop,)
+        # プログラムが変わった後の開始：新しいプログラムで始まり、前のデバッグは続行すると終わる
+        com = next(f for f in s.conf["configFiles"] if f.endswith(".com"))
+        with open(com, "rb") as f:
+            program = f.read()
+        try:
+            with open(com, "wb") as f:
+                f.write(program + b"\0")
+            new = another()
+            stops = start_together([new])
+        finally:
+            with open(com, "wb") as f:
+                f.write(program)
+        if stops != [at19]:
+            return "プログラムが変わった後の開始：Debug.ino:19 で止まるべきが %s" % stops
+        first.cont()
+        stop = first.wait_stop(10)
+        if not stop or stop[:3] != ended:
+            return "プログラムが変わった後の開始：前のデバッグが正常に終わるべきが %s" % (stop,)
+        # 実行中に MAME が終わると（ウィンドウを閉じるなど）、デバッグも正常に終わる
+        if new.kill_mame():
+            new.delete_breakpoint(ino, 19)
+            new.cont()
+            stop = new.wait_stop(10)
+            if not stop or stop[:3] != ended:
+                return "MAME が終わった後の続行：デバッグが正常に終わるべきが %s" % (stop,)
+            running = another()
+            running.start()
+            time.sleep(8)
+            running.kill_mame()
+            stop = running.wait_stop(10)
+            if not stop or stop[:3] != ended:
+                return "実行中に MAME が終わったとき：デバッグが正常に終わるべきが %s" % (stop,)
+            return None
+        return check_stop(new, False)
+    finally:
+        for x in others:
+            x.close()
+
+
 def check_stop(s, running):
     if s.stop(running) is False:
         return "停止しても MAME が終わりません"
@@ -621,6 +723,7 @@ SCENARIO_BREAKPOINTS = {
     "scenario_tab": [("tab-2.c", TAB_LINE)],
     "scenario_breakpoint13": [("Debug.ino", 13)],
     "scenario_operations": [("Debug.ino", 19)],
+    "scenario_again": [("Debug.ino", 19)],
 }
 
 

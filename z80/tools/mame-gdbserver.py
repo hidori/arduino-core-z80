@@ -1,0 +1,595 @@
+"""IDE の「デバッグを開始」で、MAME を gdbstub 付きで起動し、GDB とつなぐ。
+
+mame-gdbserver.sh（Linux・macOS）と mame-gdbserver.ps1（Windows）から呼ばれる。
+
+使い方：
+  mame-gdbserver.py --parent=<PID> <ポート> <.COM ファイル> <run-cpm を実行するコマンド...>
+
+Arduino IDE は、「デバッグを開始」を押すたびに新しいデバッグを始める。前のデバッグの起動中や
+デバッグ中でも止めず、続けて押すと、いくつものデバッグに同じポートを渡す。そのまま MAME を
+起動すると、MAME がいくつも動き、GDB がほかのデバッグの MAME につながって、操作できなくなる。
+そこで、MAME を起動するのは、1 つのスケッチにつき 1 つのデバッグだけにする：
+
+- 同じプログラムをデバッグ中なら、MAME を起動せず、新しいほうのデバッグを終わらせる。
+- 前のデバッグが起動の途中なら、前のほうを終わらせてから起動する。起動の途中で「デバッグを停止」を
+  押すと、IDE が前のデバッグを終わらせるまでに 5 秒以上かかる。その間に始めた新しいほうを
+  終わらせると、何も残らなくなるため。
+- デバッグ中のものとプログラムが違えば（検証し直したとき）、前のデバッグを終わらせてから起動する。
+
+GDB と MAME は直接つながず、このスクリプトが間に入って中継する：
+
+- <ポート> で待ち受けてから、起動の印（mame-gdbserver: started）を出す。GDB の接続を 1 つ
+  受け付けたら、待ち受けをやめる。同じポートを渡されたデバッグは、空くまで待ってから印を出すので、
+  GDB は必ず自分のデバッグにつながる。
+- MAME が接続を待ち始めるのを待って、つなぐ。それまで GDB は最初の応答を待つ
+  （.gdb の set remotetimeout）。
+
+GDB が切断したとき、IDE がこのスクリプトを終わらせたとき（起動の途中の「デバッグを停止」など）、
+IDE が終了したときは、MAME を終了させる。MAME が先に終わったとき（ウィンドウを閉じたときなど）は、
+デバッグも終わらせる（Link.finish）。
+"""
+
+import hashlib
+import os
+import random
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+PORT_TIMEOUT = 9.0       # ポートが空くのを待つ秒数（cortex-debug は、起動の印を 10 秒しか待たない）
+GDB_TIMEOUT = 120.0      # GDB の接続を待つ秒数
+SAME_TIME = 2.0          # 同じプログラムのデバッグが、これだけ続いていれば、デバッグ中とみなす（秒）
+WAIT_TIME = 0.5          # ほかのデバッグが交代を待っていれば、これだけ待ってからあきらめる（秒）
+EXIT_TIME = 1.0          # GDB が切断した後、MAME が自分で終わるのを待つ秒数
+TICK = 0.05              # 状態を調べる間隔（秒）
+
+
+def say(text):
+    try:
+        print("mame-gdbserver: " + text, flush=True)
+    except OSError:
+        pass                         # IDE が先に終了して、出力先がない
+
+
+# ---------------------------------------------------------------------------
+# OS ごとの処理
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    kernel32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+                                                   wintypes.DWORD, wintypes.LPVOID]
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+                                                wintypes.ULONG, wintypes.LPVOID]
+
+    SYNCHRONIZE = 0x00100000
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    WAIT_TIMEOUT = 0x102
+
+    class BasicLimits(ctypes.Structure):       # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class ExtendedLimits(ctypes.Structure):    # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("BasicLimitInformation", BasicLimits), ("IoInfo", ctypes.c_uint64 * 6),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    class Accounting(ctypes.Structure):        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+        _fields_ = [("Times", ctypes.c_int64 * 4), ("TotalPageFaultCount", wintypes.DWORD),
+                    ("TotalProcesses", wintypes.DWORD), ("ActiveProcesses", wintypes.DWORD),
+                    ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+    class Parent:
+        """このスクリプトを起動した PowerShell と、その親（cortex-debug）が動いているか"""
+
+        def __init__(self, pid):
+            self.handles = []
+            for _ in range(2):
+                handle = kernel32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                if not handle:
+                    break
+                self.handles.append(handle)
+                info = (ctypes.c_size_t * 6)()     # PROCESS_BASIC_INFORMATION（最後が親の PID）
+                if ntdll.NtQueryInformationProcess(handle, 0, info, ctypes.sizeof(info), None) != 0:
+                    break
+                pid = info[5]
+
+        def alive(self):
+            return all(kernel32.WaitForSingleObject(h, 0) == WAIT_TIMEOUT for h in self.handles)
+
+    class Machine:
+        """run-cpm と、そこから起動される MAME。ジョブに入れて、まとめて終わらせる"""
+
+        def __init__(self, command):
+            self.job = kernel32.CreateJobObjectW(None, None)
+            limits = ExtendedLimits()
+            limits.BasicLimitInformation.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            kernel32.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+            self.proc = subprocess.Popen(command, stdin=subprocess.DEVNULL)
+            kernel32.AssignProcessToJobObject(self.job, int(self.proc._handle))
+
+        def running(self):
+            return self.proc.poll() is None
+
+        def kill(self):
+            kernel32.TerminateJobObject(self.job, 1)
+            count = Accounting()
+            for _ in range(100):
+                kernel32.QueryInformationJobObject(self.job, 1, ctypes.byref(count), ctypes.sizeof(count), None)
+                if count.ActiveProcesses == 0:
+                    break
+                time.sleep(TICK)
+
+    def data_dir():
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Z80Core")
+
+    def lock_byte(fd, offset):
+        os.lseek(fd, offset, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+    def unlock_byte(fd, offset):
+        os.lseek(fd, offset, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    class Parent:
+        """このスクリプトを起動したプロセス（cortex-debug）が動いているか"""
+
+        def __init__(self, pid):
+            self.pid = pid
+
+        def alive(self):
+            return os.getppid() == self.pid
+
+    class Machine:
+        """run-cpm と、そこから起動される MAME。プロセスグループを分けて、まとめて終わらせる"""
+
+        def __init__(self, command):
+            self.proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
+
+        def running(self):
+            return self.proc.poll() is None
+
+        def kill(self):
+            # MAME は SIGTERM では終わらない
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            self.proc.wait()
+
+    def data_dir():
+        if sys.platform == "darwin":
+            return os.path.expanduser("~/Library/Application Support/Z80Core")
+        return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "Z80Core")
+
+    def lock_byte(fd, offset):
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, offset, os.SEEK_SET)
+
+    def unlock_byte(fd, offset):
+        fcntl.lockf(fd, fcntl.LOCK_UN, 1, offset, os.SEEK_SET)
+
+
+# ---------------------------------------------------------------------------
+# 1 つのスケッチにつき 1 つだけにする
+
+
+class Locks:
+    """名前の付いたロック。1 つのファイルの、名前から決まる位置の 1 バイトをロックする。
+
+    プロセスが終わると、強制終了でも OS がロックを外すため、古い状態が残らない。"""
+
+    def __init__(self, path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+
+    @staticmethod
+    def _offset(name):
+        return int(hashlib.sha256(name.encode("utf-8", "surrogateescape")).hexdigest()[:8], 16) & 0x7FFFFFFF
+
+    def take(self, name):
+        try:
+            lock_byte(self.fd, self._offset(name))
+            return True
+        except OSError:
+            return False
+
+    def drop(self, name):
+        try:
+            unlock_byte(self.fd, self._offset(name))
+        except OSError:
+            pass
+
+    def held(self, name):
+        """ほかのプロセスがロックしているか"""
+        if self.take(name):
+            self.drop(name)
+            return False
+        return True
+
+
+class Turn:
+    """このデバッグが MAME を起動してよいかを決める。
+
+    MAME を起動するデバッグは「スケッチ」を、そのうち起動が終わってデバッグ中のものは「プログラム」も
+    ロックする。前のデバッグに終わってもらうときは、新しいデバッグが「交代」と、自分のプログラムの
+    「交代待ち」をロックする。"""
+
+    def __init__(self, com):
+        with open(com, "rb") as f:
+            program = hashlib.sha256(f.read()).hexdigest()
+        sketch = os.path.normcase(os.path.realpath(com))
+        self.sketch, self.program = sketch, sketch + "\n" + program
+        self.change, self.waiting = sketch + "\nchange", self.program + "\nwaiting"
+        self.locks = Locks(os.path.join(data_dir(), "debug.lock"))
+        self.since = {}
+        self.mine = self.asking = False
+
+    def _lasts(self, state):
+        """状態 state が続いている秒数"""
+        if state not in self.since:
+            self.since = {state: time.monotonic()}
+        return time.monotonic() - self.since[state]
+
+    def _take(self, name):
+        """必ず取れるロックを取る（ほかのデバッグが held で調べている間だけ失敗する）"""
+        while not self.locks.take(name):
+            time.sleep(0.01)
+
+    def _ask(self, asking):
+        """前のデバッグに、終わることを求める（やめる）"""
+        if asking and not self.asking and self.locks.take(self.change):
+            self._take(self.waiting)
+            self.asking = True
+        elif self.asking and not asking:
+            self.locks.drop(self.waiting)
+            self.locks.drop(self.change)
+            self.asking = False
+
+    def decide(self):
+        """MAME を起動してよければ True、このデバッグを終わらせるなら False、まだ分からなければ None"""
+        if self.locks.take(self.sketch):
+            self._ask(False)
+            self.mine = True
+            return True
+        if self.locks.held(self.program):
+            self._ask(False)
+            # 「デバッグを停止」の直後は、前のデバッグが終わるのを待つ
+            return False if self._lasts("same") > SAME_TIME else None
+        self._ask(True)
+        if not self.asking and self.locks.held(self.waiting):
+            # 連打：同じプログラムの、ほかのデバッグに任せる
+            return False if self._lasts("waiting") > WAIT_TIME else None
+        self._lasts("other")
+        return None
+
+    def ready(self):
+        """起動が終わったことを知らせる"""
+        self._take(self.program)
+
+    def asked_to_end(self):
+        """交代を求められているか"""
+        return self.mine and self.locks.held(self.change)
+
+    def ending(self):
+        """デバッグが終わることを知らせる。次のデバッグは、MAME が終わって end になるまで起動を待つ"""
+        if self.mine:
+            self.locks.drop(self.program)
+
+    def end(self):
+        """MAME が終わったことを知らせる（このスクリプトが終わるときは、呼ばなくてもロックが外れる）"""
+        self.ending()
+        self.locks.drop(self.sketch)
+        self.mine = False
+
+
+# ---------------------------------------------------------------------------
+# GDB と MAME の接続
+
+
+class Listener:
+    """GDB の待ち受け。IDE は localhost に接続するので、IPv4 と IPv6 の両方で待つ。
+    （IPv4 だけだと、Windows の GDB は、IPv6 で接続できないと分かるまでに 2 秒かかる。）"""
+
+    def __init__(self, port):
+        self.sockets = []
+        self._listen(socket.AF_INET, ("127.0.0.1", port))
+        try:
+            self._listen(socket.AF_INET6, ("::1", port))
+        except OSError:
+            pass                     # IPv6 が使えない環境
+
+    def _listen(self, family, address):
+        s = socket.socket(family)
+        try:
+            if os.name != "nt":      # 待ち受けをやめたポートを、その接続が残っていても使えるようにする
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(address)
+            s.listen(1)
+        except OSError:
+            s.close()
+            raise
+        self.sockets.insert(0, s)
+
+    def accept(self):
+        """GDB の接続。TICK 秒の間に接続がなければ None。1 つ受け付けたら、待ち受けをやめる"""
+        ready = select.select(self.sockets, [], [], TICK)[0]
+        if not ready:
+            return None
+        gdb = ready[0].accept()[0]
+        for s in self.sockets:       # 次のデバッグは IPv4 が空くのを待つので、IPv4 を最後に閉じる
+            s.close()
+        return gdb
+
+
+def listen(port, wanted):
+    """GDB を待ち受ける。同じポートを渡されたほかのデバッグが待ち受けていれば、空くまで待つ。
+    wanted() が偽になれば（このデバッグが終わるとき）、待つのをやめて None を返す"""
+    end = time.monotonic() + PORT_TIMEOUT
+    while wanted():
+        try:
+            return Listener(port)
+        except OSError:
+            if time.monotonic() > end:
+                raise
+        time.sleep(TICK)
+    return None
+
+
+def free_port():
+    """MAME が使う空きポート。OS が接続元に使う範囲（Linux では 32768 以降）を避ける：
+    待ち受けのないその範囲のポートに接続を繰り返すと、自分自身につながることがある"""
+    while True:
+        port = random.randrange(20000, 32000)
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            pass
+        finally:
+            s.close()
+
+
+def connect(port, connected, running):
+    """MAME が待ち始めるまで接続を繰り返し、つながったら connected に入れる（スレッドで動かす）。
+    running() が偽になれば（MAME が終わったとき）、やめる。
+
+    MAME は接続を 1 つしか受け付けない。接続を時間で打ち切ると、打ち切るのと同時に MAME が
+    受け付けることがあり、その後は接続できなくなる。（Windows では、待ち受けのないポートへの接続を
+    OS が 2 秒間繰り返すので、起こりやすい。）そのため、時間の制限を付けない。"""
+    while running():
+        try:
+            connected.append(socket.create_connection(("127.0.0.1", port)))
+            return
+        except OSError:
+            time.sleep(TICK)
+
+
+class Link:
+    """GDB との接続。GDB と MAME の間でデータを渡すか、MAME の代わりに GDB に答える。
+
+    MAME の代わりに答えるときは、正常終了したプログラムに見せる。cortex-debug は、プログラムが
+    正常終了すると、エラーを出さずにデバッグを終える。接続を切ったり、このスクリプトが先に終わったり
+    すると、終わったデバッグが IDE の一覧に残り、「デバッグを停止」でも消せなくなる（IDE 2.3.11）。"""
+
+    # GDB に渡すレジスタ定義（.gdb が MAME に使うものと同じ）
+    DEFINITION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mame-z80.xml")
+    # その定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
+    # PC までの 12 個にする（途中で MAME の代わりに答えるとき、GDB は長さが違うとエラーにする）
+    REGISTERS = b"0000" * 11 + b"00d0"
+
+    def __init__(self, gdb, mame=None):
+        """mame は MAME との接続。None なら、始めてすぐ終わるプログラムに見せる"""
+        self.gdb, self.mame = gdb, mame
+        self.closed = False          # GDB が切断したか、プログラムの終了を求めた
+        self.boot = True             # CP/M の起動待ち（.gdb の最初の続行）が終わっていない
+        self.request = None          # GDB が答えを待っている要求
+        self.received = b""
+        self.lock = threading.Lock()
+        with open(self.DEFINITION, "rb") as f:
+            self.definition = f.read()
+        for s in (gdb, mame):
+            if s:
+                s.settimeout(None)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        threading.Thread(target=self._read_gdb, daemon=True).start()
+        if mame:
+            threading.Thread(target=self._read_mame, args=(mame,), daemon=True).start()
+
+    @staticmethod
+    def _runs(request):
+        """プログラムを動かす要求か"""
+        return bool(request) and (request[:1] in (b"c", b"C", b"s", b"S") or request.startswith(b"vCont;"))
+
+    def finish(self):
+        """MAME が終わったので、代わりに答える。
+
+        起動の途中とプログラムの実行中なら、ここでデバッグが終わる。止まっていれば、GDB は何かを要求するまで
+        答えを受け取らないので、次に IDE で続行・ステップ・停止をしたときに終わる。"""
+        with self.lock:
+            self.mame = None
+            if self.request is not None:
+                self._answer(self.request)
+
+    def _read_gdb(self):
+        try:
+            while not self.closed:
+                data = self.gdb.recv(65536)
+                if not data:
+                    break
+                with self.lock:
+                    self.received += data
+                    while True:
+                        m = re.search(rb"\$([^#]*)#[0-9a-fA-F]{2}", self.received)
+                        if not m:
+                            break
+                        self.received = self.received[m.end():]
+                        self.request = m.group(1)
+                        if not self.mame:
+                            self._answer(self.request)
+                    if self.mame:
+                        try:
+                            self.mame.sendall(data)
+                        except OSError:
+                            pass         # MAME が終わった。finish で答える
+        except OSError:
+            pass
+        self.closed = True
+
+    def _read_mame(self, mame):
+        try:
+            while True:
+                data = mame.recv(65536)
+                if not data:
+                    break
+                with self.lock:
+                    if b"$" in data:
+                        if self._runs(self.request):
+                            self.boot = False
+                        self.request = None
+                    self.gdb.sendall(data)
+        except OSError:
+            pass
+
+    def _answer(self, request):
+        self.request = None
+        if request.startswith(b"k"):
+            self.closed = True
+            return
+        reply = self._reply(request)
+        try:
+            self.gdb.sendall(b"+$%s#%02x" % (reply, sum(reply) & 0xFF))
+        except OSError:
+            self.closed = True       # GDB が切断した
+
+    def _reply(self, request):
+        command = request[:1]
+        if self._runs(request):
+            if self.boot:
+                self.boot = False
+                return b"S05"
+            return b"W00"
+        if command == b"?":
+            return b"S05"
+        if command == b"g":
+            return self.REGISTERS
+        if command == b"m":
+            return b"00" * int(request.split(b",")[1], 16)
+        if request.startswith(b"qSupported"):
+            return b"PacketSize=1000;qXfer:features:read+"
+        if request.startswith(b"qXfer:features:read:target.xml:"):
+            offset, length = (int(x, 16) for x in request.split(b":")[-1].split(b","))
+            part = self.definition[offset:offset + length // 2]
+            part = re.sub(rb"[#$}*]", lambda m: b"}" + bytes([m.group()[0] ^ 0x20]), part)
+            return (b"m" if offset + length // 2 < len(self.definition) else b"l") + part
+        if command in (b"!", b"D", b"G", b"H", b"M", b"P", b"T", b"X", b"Z", b"z") or \
+                request.startswith((b"qRcmd,", b"qSymbol:")):
+            return b"OK"
+        return b""
+
+
+# ---------------------------------------------------------------------------
+
+
+def main(argv):
+    parent = Parent(int(argv[0].split("=", 1)[1]))
+    port, com, command = int(argv[1]), argv[2], argv[3:]
+    stopped = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stopped.set())
+
+    def wanted():
+        return not stopped.is_set() and parent.alive()
+
+    try:
+        listener = listen(port, wanted)
+    except OSError as e:
+        say("error: ポート %d で GDB を待てません（%s）" % (port, e))
+        return 1
+    if not listener:
+        return 0
+    # cortex-debug に、GDB を接続してよいことを知らせる（platform.txt の overrideGDBServerStartedRegex）
+    say("started on port %d" % port)
+
+    turn = Turn(com)
+    begin = time.monotonic()
+    gdb = machine = link = role = mame = None
+    ready = False
+    try:
+        while wanted() and not (link and link.closed):
+            if gdb:
+                time.sleep(TICK)
+            else:
+                gdb = listener.accept()
+                if not gdb and time.monotonic() - begin > GDB_TIMEOUT:
+                    say("error: GDB が接続しません")
+                    return 1
+
+            if role is None:
+                role = turn.decide()
+                if role:
+                    mame_port = free_port()
+                    machine = Machine(command + ["-debug", "-debugger", "gdbstub", "-debugger_port", str(mame_port)])
+                elif role is False:
+                    say("このスケッチは、すでにデバッグ中です。新しいデバッグは終了します。")
+            if machine:
+                if gdb and mame is None:
+                    mame = []
+                    threading.Thread(target=connect, args=(mame_port, mame, machine.running), daemon=True).start()
+                if mame and not link:
+                    link = Link(gdb, mame[0])
+                if link and not link.boot and not ready:
+                    ready = True
+                    turn.ready()
+                asked = turn.asked_to_end()
+                if asked:
+                    say("新しいデバッグが始まったため、このデバッグは終了します。")
+                    machine.kill()
+                if not machine.running():
+                    if not link and not asked:
+                        return machine.proc.returncode or 1
+                    # 新しいデバッグが始まったときと、MAME のウィンドウを閉じたとき。
+                    # 新しいデバッグが MAME を起動できるようにして、GDB の相手を続ける
+                    machine.kill()
+                    machine, role = None, False
+                    turn.end()
+                    if link:
+                        link.finish()
+            if role is False and gdb and not link:
+                link = Link(gdb)
+    finally:
+        turn.ending()
+        if machine:
+            end = time.monotonic() + EXIT_TIME
+            while link and link.closed and machine.running() and time.monotonic() < end:
+                time.sleep(TICK)
+            machine.kill()
+    return 0
+
+
+if __name__ == "__main__":
+    os._exit(main(sys.argv[1:]))     # 受信を待っているスレッドを待たない

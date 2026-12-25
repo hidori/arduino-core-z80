@@ -11,7 +11,8 @@
 # and "#" turns the rest into a comment.
 #
 # This file takes the port, the .COM file and the options of run-cpm.ps1 from the arguments
-# and starts run-cpm.ps1 with gdbstub. The GDB makes MAME exit when it disconnects.
+# and starts run-cpm.ps1 through mame-gdbserver.py. See mame-gdbserver.py for what happens
+# when debugging is started more than once, and for the end of MAME.
 #
 # Note: this file must contain ASCII characters only (see sdcc.ps1).
 # Note: this file runs through iex, so $PSScriptRoot is empty. The folder of this file
@@ -22,6 +23,8 @@ $port = ''
 $com = ''
 $tools = ''
 $opts = @()
+$python = @()
+$defaultPython = ''
 for ($i = 0; $i -lt $all.Length; $i++) {
     $a = $all[$i]
     if ($a -match '^gdb_port (\d+)$') { $port = $Matches[1] }
@@ -30,6 +33,8 @@ for ($i = 0; $i -lt $all.Length; $i++) {
         if ($a -like '*.com') { $com = $a }
         elseif ($a.StartsWith('--mame=') -or $a.StartsWith('--rom-dir=') -or $a.StartsWith('--python=') -or
             $a.StartsWith('--default-mame=') -or $a.StartsWith('--default-python=')) { $opts += $a }
+        if ($a -like '--python=?*') { $python = @($a.Substring(9)) }
+        if ($a.StartsWith('--default-python=')) { $defaultPython = $a.Substring(17) }
     }
 }
 if (-not $port -or -not $com -or -not $tools) {
@@ -37,23 +42,26 @@ if (-not $port -or -not $com -or -not $tools) {
     exit 1
 }
 
-# run-cpm.ps1 runs in a new PowerShell process with -ExecutionPolicy Bypass, like run-cpm.bat.
-# It is started without waiting, and shares the output of this process (MAME too).
-function Quote([string]$s) { '"' + ($s -replace '(\\+)$', '$1$1') + '"' }
-$list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'run-cpm.ps1')) +
-    $opts + @($com, '-debug', '-debugger', 'gdbstub', '-debugger_port', $port)
-$psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = (Get-Process -Id $PID).Path
-$psi.UseShellExecute = $false
-$psi.Arguments = ($list | ForEach-Object { Quote $_ }) -join ' '
-$p = [System.Diagnostics.Process]::Start($psi)
+# The same order as run-cpm.ps1
+if (-not $python) {
+    if ($env:Z80CORE_PYTHON) { $python = @($env:Z80CORE_PYTHON) }
+    elseif ($defaultPython) { $python = @($defaultPython) }
+    elseif (Get-Command python -ErrorAction SilentlyContinue) { $python = @('python') }
+    else { $python = @('py', '-3') }
+}
 
-# Tell cortex-debug that MAME has been started (overrideGDBServerStartedRegex in platform.txt).
-# cortex-debug gives up if this does not appear within 10 seconds, and MAME may take longer
-# than that to start waiting for the GDB (for example, the first start after copying the Core),
-# so this is printed without waiting for MAME. Until MAME is ready, the GDB retries connecting
-# (set tcp connect-timeout in the .gdb file).
-[Console]::Out.WriteLine("mame-gdbserver: started on port $port")
-[Console]::Out.Flush()
+# run-cpm.ps1 runs in a new PowerShell process with -ExecutionPolicy Bypass, like run-cpm.bat.
+# The new processes share the output of this process.
+# If cortex-debug kills this process, mame-gdbserver.py notices it (--parent) and ends MAME.
+function Quote([string]$s) { '"' + ($s -replace '(\\+)$', '$1$1') + '"' }
+$list = $python + @((Join-Path $tools 'mame-gdbserver.py'), "--parent=$PID", $port, $com,
+    (Get-Process -Id $PID).Path, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'run-cpm.ps1')) +
+    $opts + @($com)
+$env:PYTHONIOENCODING = 'utf-8'  # cortex-debug reads the messages in UTF-8
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $list[0]
+$psi.UseShellExecute = $false
+$psi.Arguments = ($list[1..($list.Length - 1)] | ForEach-Object { Quote $_ }) -join ' '
+$p = [System.Diagnostics.Process]::Start($psi)
 $p.WaitForExit()
 exit $p.ExitCode

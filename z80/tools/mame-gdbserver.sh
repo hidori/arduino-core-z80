@@ -7,15 +7,15 @@
 #   -f <cortex-debug のファイル> -f <.COM ファイル> -f --mame=... -f --rom-dir=... -f --python=...
 #   -f --default-mame=... -f --default-python=...
 # このうち、ポートと -f の .COM ファイル・run-cpm.sh のオプションだけを使い、
-# run-cpm.sh を gdbstub 付きで起動する。
-#
-# MAME は SIGTERM では終わらないため、終了を求められたら強制終了する。
-# （通常は、GDB が切断のときに MAME を終了させる。）
+# mame-gdbserver.py で run-cpm.sh を起動する。デバッグの開始が重なったときの扱いや、
+# MAME の終了は mame-gdbserver.py を参照。
 
 port=
 com=
 prev=
 opts=
+opt_python=
+default_python=
 for a in "$@"; do
 	case $a in
 	"gdb_port "*) port=${a#gdb_port } ;;
@@ -25,6 +25,10 @@ for a in "$@"; do
 		*.com | *.COM) com=$a ;;
 		--mame=* | --rom-dir=* | --python=* | --default-mame=* | --default-python=*) opts="$opts$a
 " ;;
+		esac
+		case $a in
+		--python=*) opt_python=${a#--python=} ;;
+		--default-python=*) default_python=${a#--default-python=} ;;
 		esac
 	fi
 	prev=$a
@@ -46,12 +50,5 @@ for o in $opts; do
 done
 IFS=$old_ifs
 
-sh "$tools/run-cpm.sh" "$@" "$com" -debug -debugger gdbstub -debugger_port "$port" &
-pid=$!
-# MAME を起動したことを cortex-debug に知らせる（platform.txt の overrideGDBServerStartedRegex）。
-# cortex-debug は、これが 10 秒以内に出ないと起動を打ち切る。MAME が接続を待ち始めるまでの時間は
-# 環境によって 10 秒を超えることがあるため、MAME の出力を待たずに出す。
-# MAME が待ち始めるまでは、GDB が接続を再試行する（.gdb の set tcp connect-timeout）。
-echo "mame-gdbserver: started on port $port"
-trap 'pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null; exit 0' TERM INT
-wait "$pid"
+exec "${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}" "$tools/mame-gdbserver.py" \
+	"--parent=$PPID" "$port" "$com" sh "$tools/run-cpm.sh" "$@" "$com"

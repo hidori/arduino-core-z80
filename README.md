@@ -185,6 +185,14 @@ GDB 15.1 にはバックトレースで内部エラーになる不具合があ�
 3. 「デバッグを開始」を実行する。MAME が起動し、プログラムが実行されて、置いたブレークポイントで止まる（置かなければ止まらない）。
 4. 「デバッグを停止」を実行すると、MAME も終了する。
 
+デバッグ中に、同じスケッチで「デバッグを開始」をもう一度実行しても、MAME は 1 つしか起動しない。
+
+- プログラムが同じなら、デバッグ中のものをそのまま続ける（新しいほうは、何もせずに終わる）。
+- 前のデバッグが起動の途中なら、前の MAME を終了し、始めからやり直す。
+- ソースを直して「検証・コンパイル」した後なら、前の MAME を終了し、新しいプログラムで始める。
+
+前のデバッグが一時停止中だったときと、一時停止中に MAME のウィンドウを閉じたときは、そのデバッグがスレッドの一覧に残る。「デバッグを停止」で終わらせる。
+
 「書き込み」と「ツール → MAME デバッガ」の設定は使わない。
 
 #### コマンドラインでデバッグする
@@ -391,7 +399,7 @@ Z80Core/z80/
 | `cores/z80/` | `Arduino.h`（スケッチに自動インクルードされる）、デフォルト `main()` |
 | `variants/<機種>/` | スタートアップコード（今後、時間管理の機種依存部分、メモリマップ定義） |
 | `libraries/` | 機種のシステムの機能を呼ぶライブラリ（Generic CP/M では `BDOS`）とそのサンプル |
-| `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1`）、ROM の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`）、ツールの取得スクリプト（`fetch-tools.sh` / `fetch-tools.bat`）とその一覧（`tools.txt`）、取得したツール（`deps/`） |
+| `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1` / `mame-gdbserver.py`）、ROM の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`）、ツールの取得スクリプト（`fetch-tools.sh` / `fetch-tools.bat`）とその一覧（`tools.txt`）、取得したツール（`deps/`） |
 
 今後追加する予定のもの。
 

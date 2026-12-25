@@ -148,8 +148,14 @@ if ($name.Length -gt 8) { $name = $name.Substring(0, 8) }
 $name = $name.ToUpperInvariant()
 if (-not $name) { $name = 'SKETCH' }    # a name with only _
 
-$work = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $com)) 'run-cpm'
-if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
+# The disk image of a running MAME cannot be deleted (for example, debugging is started while
+# the MAME of "Upload" is open). In that case, use another folder.
+$folder = Split-Path -Parent (Resolve-Path -LiteralPath $com)
+for ($i = 1; ; $i++) {
+    $work = Join-Path $folder $(if ($i -eq 1) { 'run-cpm' } else { "run-cpm-$i" })
+    if (-not (Test-Path -LiteralPath $work)) { break }
+    try { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Stop; break } catch { if ($i -ge 9) { throw } }
+}
 New-Item -ItemType Directory -Path $work | Out-Null
 $target = Join-Path $work ($name + '.COM')
 Copy-Item -LiteralPath $com -Destination $target

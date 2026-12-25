@@ -80,6 +80,7 @@ tools.mame.upload.pattern.windows=cmd /d /c call "{runtime.platform.path}\tools\
 # 「検証」でビルドした後に「デバッグを開始」で、MAME を gdbstub 付きで起動し、GDB を接続する。
 # cortex-debug に OpenOCD の代わりとして tools/mame-gdbserver.sh（Windows は powershell.exe で
 # tools/mame-gdbserver.ps1）を起動させ、OpenOCD 用の引数からポートと .COM ファイルを受け取る。
+# MAME の起動と GDB との接続は、どちらも tools/mame-gdbserver.py で行う。
 # GDB は Core の tools/deps に置いたもの（ビルドのときに、なければ tools/fetch-tools.sh / fetch-tools.ps1 で取得する）。
 # Boards Manager で配布する Core では、一緒にインストールされる z80-tools のもの（build-package.py が書き換える）。
 # 別の GDB を使うときは、platform.local.txt で debug.cortex-debug.custom.gdbPath を指定する。
@@ -108,9 +109,9 @@ debug.server.openocd.scripts.5=--default-python={tools.mame.default_python}
 debug.cortex-debug.custom.searchDir.0={tools.gdbserver.search_dir}
 tools.gdbserver.search_dir={runtime.platform.path}/tools
 tools.gdbserver.search_dir.windows=x;iex(gc -raw '{runtime.platform.path}/tools/mame-gdbserver.ps1');#
-# MAME を起動したら GDB を起動する（mame-gdbserver の出力で知る）。MAME が接続を待ち始めるまでは、
-# GDB が接続を再試行する（.gdb の set tcp connect-timeout）。cortex-debug はこの出力を 10 秒しか
-# 待たないため、MAME の起動（初回は時間がかかることがある）を待たずに出す。
+# mame-gdbserver が GDB の接続を待ち始めたら、GDB を接続する（mame-gdbserver.py の出力で知る）。
+# cortex-debug はこの出力を 10 秒しか待たないため、MAME の起動（初回は時間がかかることがある）を
+# 待たずに出し、MAME とは mame-gdbserver.py が後でつなぐ。
 debug.cortex-debug.custom.overrideGDBServerStartedRegex=mame-gdbserver: started
 # 接続した後に、ELF を書き込まない・リセットしない（既定はどちらも行う）
 debug.cortex-debug.custom.overrideLaunchCommands.0=-gdb-set confirm off

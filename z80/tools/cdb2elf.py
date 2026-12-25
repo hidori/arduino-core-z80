@@ -805,9 +805,12 @@ GDB_SCRIPT = """\
 #
 # 切断するとき（IDE の「デバッグを停止」を含む）は、MAME を終了させる。
 
-# MAME が接続を待ち始めるまで、接続を再試行する（秒）。「デバッグを開始」では、MAME の起動を
-# 待たずに GDB が起動するため（MAME の起動は、初回などに 10 秒を超えることがある）。
-set tcp connect-timeout 120
+# 接続した後、応答を待つ秒数。「デバッグを開始」では、MAME の起動を待たずに接続するため
+# （tools/mame-gdbserver.py。MAME の起動は、初回などに 10 秒を超えることがある）。
+set remotetimeout 120
+# 接続できないときに、再試行しない。「デバッグを開始」の途中で停止したときに、GDB が残って
+# 再試行を続けると、次のデバッグにつながってしまう。
+set tcp auto-retry off
 {cd}
 define z80core-fix-registers
   set tdesc filename {tdesc}
@@ -847,6 +850,7 @@ define hook-disconnect
 end
 
 define mame
+  set tcp auto-retry on
   target extended-remote localhost:{port}
 end
 document mame
