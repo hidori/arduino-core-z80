@@ -31,7 +31,6 @@ test:
 
 # Windows 側の hardware/$(VENDOR)/$(ARCH) を削除し、$(CORE_DIR)/ をコピーする。
 # tools/deps（この環境の OS 用の GDB など）はコピーしない。Windows 用の GDB は、ビルドのときに取得される。
-# tools/gdb と tools/roms（以前の版で GDB と ROM を置いていた場所。今は使わない）が残っていても、コピーしない。
 deploy:
 	@test -n "$(VENDOR)" -a -n "$(ARCH)" || { echo "error: VENDOR / ARCH が空です" >&2; exit 1; }
 	@test -f "$(CORE_DIR)/platform.txt" || { echo "error: $(CORE_DIR)/platform.txt がありません" >&2; exit 1; }
@@ -44,4 +43,4 @@ deploy:
 	rm -rf "$$dest"; \
 	mkdir -p "$$dest"; \
 	cp -r "$(CORE_DIR)/." "$$dest/"; \
-	rm -rf "$$dest/tools/deps" "$$dest/tools/gdb" "$$dest/tools/roms"
+	rm -rf "$$dest/tools/deps"

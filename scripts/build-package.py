@@ -49,9 +49,6 @@ TOOLS = "z80-tools"
 TOOLS_FILES = ["tools.txt", "fetch-tools.sh", "fetch-tools.ps1", "fetch-tools.bat",
                "post_install.sh", "post_install.bat"]
 
-# 公開をやめた版。公開済みのインデックスにあっても、載せない
-WITHDRAWN = ["0.0.1", "0.0.2"]
-
 # platform.txt の書き換え（元の行 → 配布する Core の行）。元の行がちょうど 1 つないときはエラーにする
 DEPS_BIN = "{runtime.tools.%s.path}/deps/bin/" % TOOLS
 PLATFORM_TXT = [
@@ -200,7 +197,7 @@ def main():
     if args.base_index:
         with open(args.base_index, encoding="utf-8") as f:
             base = json.load(f)["packages"][0]
-        package["platforms"] = [p for p in base["platforms"] if p["version"] not in WITHDRAWN]
+        package["platforms"] = base["platforms"]
         package["tools"] = base["tools"]
     if version in [p["version"] for p in package["platforms"]]:
         # 公開しないので、手元の内容をテストできるようにする

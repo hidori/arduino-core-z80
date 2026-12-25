@@ -435,8 +435,6 @@ Copyright 2026 Hiroaki SHIBUKI
 | 対象 | ライセンス |
 |---|---|
 | [`z80/variants/cpm/crt0.s`](z80/variants/cpm/crt0.s)（SDCC の `crt0.s` と同じ処理を含む） | GPL-2.0-or-later とリンク例外 |
-| [`licenses/`](licenses) の許諾文 | それぞれの文書の条件 |
-| 0.0.1 と一緒に配布した SDCC、MAME、GDB | [licenses/0.0.1/](licenses/0.0.1/README.md) に、足りなかった許諾文と、ソースの場所がある |
 | インストールのときにダウンロードされるツール | それぞれのツールのライセンス |
 
 `crt0.s` と SDCC のライブラリはリンク例外付きなので、この Core で作ったプログラムに GPL は及ばない。

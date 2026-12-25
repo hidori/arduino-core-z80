@@ -41,9 +41,6 @@ z80/tools/gdb/
 # ローカル環境の設定（.env.example を参照）
 .env
 
-# 配布物
-dist/
-
 # エディタ・OS
 .vscode/
 *~

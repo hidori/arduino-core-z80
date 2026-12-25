@@ -43,7 +43,6 @@ import subprocess
 import sys
 import tarfile
 import threading
-import urllib.parse
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
