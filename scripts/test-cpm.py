@@ -144,6 +144,9 @@ def check_gdb(gdb):
     return gdb
 
 
+# Ctrl+C を arduino-cli に届けない。先に終わると、arduino-cli が起動した MAME を見つけて終わらせられない
+OWN_GROUP = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
+
 # quiet_mame() を使ったとき、MAME のカレントフォルダにできるファイル
 MAME_FILES = ["mame.cmd" if WINDOWS else "mame.sh", "mame-args.txt", "cfg"]
 UPLOAD_FILES = MAME_FILES + ["upload.log", "debug.log", "snap"]
@@ -515,7 +518,8 @@ class Tester:
         with open(log, "wb") as f:
             p = subprocess.Popen([self.cli, "upload", "-b", FQBN + (":mamedebug=builtin" if debugger else ""),
                                   "--input-dir", sketch.build, sketch.path],
-                                 stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, cwd=out, env=env)
+                                 stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, cwd=out, env=env,
+                                 **OWN_GROUP)
             try:
                 code = p.wait(timeout=120)
             except subprocess.TimeoutExpired:
@@ -584,7 +588,7 @@ class Tester:
             upload = subprocess.Popen([self.cli, "upload", "-b", FQBN + ":mamedebug=gdbstub",
                                        "--input-dir", sketch.build, sketch.path],
                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                      cwd=out, env=env)
+                                      cwd=out, env=env, **OWN_GROUP)
             try:
                 r = subprocess.run([gdb, "-q", "-batch", "-x", sketch.file(".gdb"),
                                     "-ex", "set tcp connect-timeout 60", "-ex", "mame", "-ex", "break setup",

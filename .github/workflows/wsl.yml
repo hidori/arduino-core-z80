@@ -34,8 +34,9 @@ jobs:
           export PATH=$PATH:/usr/games
           time make test
           S
-          su - tester -c 'bash ~/run.sh'
           '@ -replace "`r","" | Set-Content -NoNewline -Encoding utf8NoBOM "$env:RUNNER_TEMP\w.sh"
           $s = (wsl -d Ubuntu-24.04 -u root -- wslpath -u ("$env:RUNNER_TEMP\w.sh" -replace '\\','/')).Trim()
           wsl -d Ubuntu-24.04 -u root -- bash $s "$env:GITHUB_WORKSPACE".Replace('\','/')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          wsl -d Ubuntu-24.04 -u tester -- bash /home/tester/run.sh
           "exit $LASTEXITCODE"; exit $LASTEXITCODE

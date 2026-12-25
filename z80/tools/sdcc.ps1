@@ -317,7 +317,10 @@ switch ($cmd) {
             $python = @('python')
         } elseif (Get-Command py -ErrorAction SilentlyContinue) {
             $python = @('py', '-3')
-        } else {
+        }
+        # The command may be missing also when it is specified. Get-Command cannot find a path with "[".
+        if ($python.Length -eq 0 -or -not ((Test-Path -LiteralPath $python[0] -PathType Leaf) -or
+                (Get-Command -Name $python[0] -ErrorAction SilentlyContinue))) {
             [Console]::Error.WriteLine("sdcc.ps1: warning: Python 3 not found; the ELF file for debugging is not created")
             exit 0
         }
