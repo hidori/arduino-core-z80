@@ -1,31 +1,8 @@
-# Boards Manager で配布する Core を作り、導入テストに通ったら GitHub Releases に置く。
-#
-#   1. Core と z80-tools のアーカイブと、パッケージインデックスを作る（scripts/build-package.py）
-#   2. Windows・macOS・Linux で、インストール（SDCC・MAME・GDB・Python 3 のダウンロードを含む）・
-#      ビルド・MAME での実行・デバッグ・Core の更新・更新後のオフラインでの実行を確かめる
-#      （scripts/test-package.py）
-#   3. 2 がすべて通ったときだけ公開する。Core の版（z80/platform.txt の version）の
-#      リリースがすでにあるときは公開しない（新しい版を出すときは version を上げる）
-#   4. 公開した URL からインストールして確かめる
-#
-# リリースの名前：
-#   z80core-<版>      Core と z80-tools（ツールの一覧と、ダウンロードするスクリプト）
-#   boards-manager    パッケージインデックス（URL を変えないため、名前を固定して上書きする）
-#
-# ツールと、ROM・CP/M のシステムトラックは、テストの中で配布元から取得し、保存も公開もしない。
-
 name: package
 
 on:
   push:
-    branches: [main]
-    paths:
-      - z80/**
-      - tests/cpm/**
-      - scripts/build-*
-      - scripts/test-*
-      - scripts/debugcheck.py
-      - .github/workflows/**
+    branches: [claude/project-thread-swcpj3]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +19,76 @@ env:
   INDEX: package_z80core_index.json
 
 jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+      # 利用者が用意するツール（SDCC、MAME、Python 3）を PATH に置く。GDB と ROM は、最初のビルドが取得する
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sdcc mame
+          echo /usr/games >>"$GITHUB_PATH"
+      - if: runner.os == 'macOS'
+        run: brew install sdcc mame
+      - if: runner.os == 'Windows'
+        run: |
+          cp -r z80/tools "$RUNNER_TEMP/tools"
+          cmd //c "$(cygpath -w "$RUNNER_TEMP/tools/fetch-tools.bat")" sdcc mame
+          cygpath -w "$RUNNER_TEMP/tools/deps/bin" >>"$GITHUB_PATH"
+      # README.md の「テスト」の手順
+      - if: runner.os != 'Windows'
+        run: make test
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: python scripts\test-cpm.py
+      # README.md の「リポジトリの Core を使う」の手順
+      - if: runner.os != 'Windows'
+        run: |
+          make tools
+          mkdir -p ~/Arduino/hardware/Z80Core/z80
+          cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
+          mkdir "$RUNNER_TEMP/deploy"
+          make deploy Z80CORE_SKETCHBOOK_DIR="$RUNNER_TEMP/deploy"
+          [ ! -e "$RUNNER_TEMP/deploy/hardware/Z80Core/z80/tools/deps" ]
+          for book in ~/Arduino "$RUNNER_TEMP/deploy"; do
+            ARDUINO_DIRECTORIES_USER=$book arduino-cli compile -b Z80Core:z80:cpm --build-path "$RUNNER_TEMP/build" \
+              z80/libraries/BDOS/examples/HelloWorld
+            grep -q 'HELLO, CP/M!' "$RUNNER_TEMP/build/HelloWorld.ino.com"
+            rm -r "$RUNNER_TEMP/build"
+          done
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call z80\tools\fetch-rc2014.bat || exit /b 1
+          call z80\tools\fetch-tools.bat gdb || exit /b 1
+          xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80" || exit /b 1
+          arduino-cli compile -b Z80Core:z80:cpm --build-path "%RUNNER_TEMP%\build" z80\libraries\BDOS\examples\HelloWorld || exit /b 1
+          findstr /C:"HELLO, CP/M!" "%RUNNER_TEMP%\build\HelloWorld.ino.com" >nul || exit /b 1
+      - if: always()
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/show.py build/test-cpm
+      # ビルドと MAME・GDB のログ、MAME の画面（ROM とディスクイメージは入れない）
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-core-${{ matrix.os }}
+          path: |
+            build/test-cpm/**/*.log
+            build/test-cpm/**/output.txt
+            build/test-cpm/**/snap/**/*.png
+
   package:
     runs-on: ubuntu-24.04
     outputs:
@@ -71,7 +118,7 @@ jobs:
           name: package
           path: package/*
 
-  test:
+  install:
     needs: package
     strategy:
       fail-fast: false
@@ -116,12 +163,12 @@ jobs:
         run: |
           python=python3
           [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$WORK" --files files install
+          $python scripts/test-package.py --work "$WORK" --files files --window install
       # Git の bash から起動すると、管理者の特権で、書き込めないフォルダにも書けてしまう
       - name: install (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: python scripts/test-package.py --work "$env:WORK" --files files install
+        run: python scripts/test-package.py --work "$env:WORK" --files files --window install
       - name: go offline
         run: |
           # 取得元に届かないようにする（ジョブの実行に要る接続は残す）
@@ -142,79 +189,19 @@ jobs:
         run: |
           python=python3
           [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$WORK" --files files upgrade
+          $python scripts/test-package.py --work "$WORK" --files files --window upgrade
       - name: upgrade (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: python scripts/test-package.py --work "$env:WORK" --files files upgrade
+        run: python scripts/test-package.py --work "$env:WORK" --files files --window upgrade
+      - if: always()
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/show.py "$WORK/artifacts"
       # 実行のログと、MAME の画面（ROM とディスクイメージは入らない）
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: log-${{ matrix.os }}${{ matrix.locale }}
+          name: log-install-${{ matrix.os }}${{ matrix.locale }}
           path: ${{ env.WORK }}/artifacts
 
-  publish:
-    needs: [package, test]
-    if: needs.package.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: dl
-      - name: core
-        run: |
-          release=${{ needs.package.outputs.release }}
-          gh release create "$release" --target "$GITHUB_SHA" --title "Z80 Core ($release)" \
-            --notes "Boards Manager で配布する Core と、依存するツールを配布元からダウンロードするスクリプト（z80-tools）。インストールの方法は README.md を参照。" \
-            dl/package/"$release".tar.bz2 dl/package/z80-tools-*.tar.bz2
-      - name: index
-        run: |
-          gh release view boards-manager >/dev/null 2>&1 ||
-            gh release create boards-manager --target "$GITHUB_SHA" --latest=false \
-              --title "Boards Manager のパッケージインデックス" \
-              --notes "Arduino IDE の「追加のボードマネージャの URL」に指定するファイル。使い方は README.md を参照。"
-          gh release upload boards-manager --clobber "dl/package/$INDEX"
-          gh release edit boards-manager --draft=false
-
-  verify:
-    needs: publish
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      # Windows で、スクリプトの改行が変わらないようにする
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: arduino/setup-arduino-cli@v2
-        with:
-          version: "1.6.0"
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1 libegl1 libgl1-mesa-dri
-      - name: install from the published index
-        if: runner.os != 'Windows'
-        run: |
-          python=python3
-          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$RUNNER_TEMP/test" \
-            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/boards-manager/$INDEX" public
-      - name: install from the published index (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: >-
-          python scripts/test-package.py --work "$env:RUNNER_TEMP/test"
-          --url "https://github.com/$env:GITHUB_REPOSITORY/releases/download/boards-manager/$env:INDEX" public
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: log-verify-${{ matrix.os }}
-          path: ${{ runner.temp }}/test/artifacts

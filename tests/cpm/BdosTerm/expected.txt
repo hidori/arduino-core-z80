@@ -1,4 +1,3 @@
-^TERM$
-!NOT REACHED
-!LOOP
-^A>$
+TERM
+
+A>

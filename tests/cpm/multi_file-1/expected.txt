@@ -1,3 +1,5 @@
-^HEADER OK$
-^TAB OK$
-^ASM OK$
+HEADER OK
+TAB OK
+ASM OK
+
+A>

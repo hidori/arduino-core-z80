@@ -295,7 +295,7 @@ Core に同梱しているので、インストールは不要（`#include <bdos
 | MAME の ROM フォルダ | `tools.mame.rom_dir` | `Z80CORE_ROM_DIR` | 「2. ROM の取得」の場所 | MAME での実行、テスト、ROM の取得 |
 | Python 3 のコマンド | `tools.mame.python` | `Z80CORE_PYTHON` | 一緒にインストールされた Python 3、なければ Linux / macOS では `python3`、Windows では `python`、なければ `py -3` | MAME での実行、GDB 用の ELF の作成 |
 | GDB（IDE のデバッグ） | `debug.cortex-debug.custom.gdbPath` | － | 一緒にインストールされた GDB、なければ Core の `tools/deps/bin/z80-unknown-elf-gdb` | IDE でのデバッグ |
-| GDB（テスト） | － | `Z80CORE_GDB` | `z80/tools/deps` の GDB、なければ PATH の `z80-unknown-elf-gdb`、`gdb-multiarch` | テスト |
+| GDB（テスト） | － | `Z80CORE_GDB` | IDE のデバッグと同じ GDB | テスト |
 | `make deploy`（WSL から Windows 側のスケッチブックへ Core をコピー）の配置先（WSL のパス） | － | `Z80CORE_SKETCHBOOK_DIR` | Arduino IDE の設定から自動検出 | `make deploy` |
 
 ROM フォルダには、MAME の既定のレイアウト（`<ROM フォルダ>/rc2014pro/24886009.bin`）で ROM を置く。CP/M 2.2 のシステムトラックも同じ場所（`<ROM フォルダ>/rc2014pro/cpm22-systrack.bin`）に置く。
@@ -354,11 +354,20 @@ xcopy /E /I /Y z80 "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
 
 ## テスト
 
-`tests/cpm/` のスケッチを Arduino CLI でビルドし、MAME で実行して、シリアルコンソールの出力を確かめる。
+リポジトリの Core で、次のことを確かめる。
 
-- Core 同梱ライブラリのサンプル（`z80/libraries/*/examples/`）がビルドできることも確かめる。
-- Z80 対応の GDB があれば、`tests/cpm/Debug` で GDB でのデバッグも確かめる。
-- Arduino CLI と、「[リポジトリの Core を使う](#リポジトリの-core-を使う)」のツールを使う。ROM と GDB は `make tools`（Windows では同じ節のコマンド）で取得しておく。
+- `tests/cpm/` のスケッチと、Core 同梱ライブラリのサンプル（`z80/libraries/*/examples/`）を、警告なしでビルドできる。
+- MAME の CP/M で実行した出力が、`expected.txt` と完全に同じになる（サンプルの分は `tests/examples/`）。
+- 「書き込み」で MAME が起動し、プログラムの出力が画面に出る。
+- GDB が表示する行が、C のソースの行と合う。
+- 「デバッグを開始」と同じ方法で MAME と GDB を起動し、デバッグ画面の操作ができる。
+
+確かめられなかった項目は、飛ばさずに失敗にする（MAME・ROM・GDB がないときも）。
+
+テストの間、MAME の画面と音は使わない。
+作るファイルは `build/test-cpm/` に置き、スケッチブックや、Arduino と MAME の設定は変えない（ビルドが取得する GDB と ROM は、通常のビルドと同じ場所に置く）。
+
+Arduino CLI と、「[リポジトリの Core を使う](#リポジトリの-core-を使う)」のツールを使う。ROM と GDB は、最初のビルドのときに取得する。
 
 ### Linux / macOS
 
@@ -368,12 +377,24 @@ make で実行する。
 make test
 ```
 
+一部の項目だけを確かめるときは、項目の名前か、名前の `/` より後を指定する。
+
+```sh
+make test TESTS="実行/HelloWorld 操作"
+```
+
 ### Windows
 
 スクリプトで実行する（make は使わない）。
 
 ```bat
 python scripts\test-cpm.py
+```
+
+一部の項目だけを確かめるときは、項目の名前か、名前の `/` より後を指定する。
+
+```bat
+python scripts\test-cpm.py 実行/HelloWorld 操作
 ```
 
 ## 構成

@@ -16,7 +16,7 @@ export Z80CORE_ROM_DIR
 
 .PHONY: deploy tools test
 
-# テストに使う ROM と CP/M のシステムトラック（RC2014 の公式リポジトリから。
+# MAME で使う ROM と CP/M のシステムトラック（RC2014 の公式リポジトリから。
 # ライセンスが明確でないためリポジトリには入れない）を ROM の置き場所に、
 # デバッグに使う GDB（GPL-3.0）を $(CORE_DIR)/tools/deps に取得する。
 # MAME・Python 3 は別途インストールしておく。
@@ -24,8 +24,8 @@ tools:
 	$(CORE_DIR)/tools/fetch-rc2014.sh
 	$(CORE_DIR)/tools/fetch-tools.sh gdb
 
-# E2E テスト（Arduino CLI でビルドし、MAME の RC2014 上の CP/M で実行して出力を確かめる）。
-# 特定のテストだけ実行する場合：make test TESTS="HelloWorld UserMain"
+# E2E テスト（ビルド、MAME の RC2014 上の CP/M での実行、書き込み、GDB でのデバッグ。scripts/test-cpm.py を参照）。
+# 一部の項目だけを確かめる場合：make test TESTS="実行/HelloWorld 操作"
 test:
 	python3 scripts/test-cpm.py $(TESTS)
 

@@ -1,0 +1,41 @@
+name: wsl
+on: { push: { branches: [claude/project-thread-swcpj3] } }
+permissions: { contents: read }
+jobs:
+  wsl:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    env: { WSL_UTF8: "1" }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: |
+          wsl --version
+          wsl --set-default-version 1
+          wsl --install Ubuntu-24.04 --no-launch --version 1
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\Documents\Arduino" | Out-Null
+          wsl --list --verbose
+          wsl -d Ubuntu-24.04 -u root -- uname -a
+      - shell: pwsh
+        run: |
+          @'
+          set -eux
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q >/dev/null; apt-get install -yq make sdcc mame python3 curl unzip git >/dev/null
+          curl -fsSL https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz | tar xz -C /usr/local/bin arduino-cli
+          useradd -m tester; cp -r "$(wslpath -u "$1")" /home/tester/repo; chown -R tester /home/tester/repo
+          cat > /home/tester/run.sh <<'S'
+          set -ex
+          cd ~/repo; grep -i microsoft /proc/version
+          make deploy
+          b=$(sh scripts/win-sketchbook-dir.sh); echo "sketchbook: $b"
+          test -f "$b/hardware/Z80Core/z80/platform.txt"; diff -r z80 "$b/hardware/Z80Core/z80"
+          export PATH=$PATH:/usr/games
+          time make test
+          S
+          su - tester -c 'bash ~/run.sh'
+          '@ -replace "`r","" | Set-Content -NoNewline -Encoding utf8NoBOM "$env:RUNNER_TEMP\w.sh"
+          $s = (wsl -d Ubuntu-24.04 -u root -- wslpath -u ("$env:RUNNER_TEMP\w.sh" -replace '\\','/')).Trim()
+          wsl -d Ubuntu-24.04 -u root -- bash $s "$env:GITHUB_WORKSPACE".Replace('\','/')
+          "exit $LASTEXITCODE"; exit $LASTEXITCODE

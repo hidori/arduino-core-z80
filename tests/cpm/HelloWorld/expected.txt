@@ -1,1 +1,1 @@
-^HELLO, CP/M!$
+HELLO, CP/M!

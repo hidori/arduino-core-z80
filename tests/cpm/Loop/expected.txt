@@ -1,0 +1,6 @@
+SETUP
+LOOP 1
+LOOP 2
+LOOP 3
+
+A>
