@@ -2,7 +2,7 @@
 
 Arduino IDE / Arduino CLI を使用して、Z80 搭載レトロ PC 向けの
 アプリケーションを C 言語および Z80 アセンブリ言語で開発するための
-Arduino Core。
+Arduino Core です。
 
 ## 概要
 
