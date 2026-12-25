@@ -105,6 +105,16 @@ async function rapid() {
   await step('select Generic CP/M (2)', selectBoard);
   await step('verify Debug', verify);
   await breakpoint(19); await showDebug();
+  const updbg = async () => {
+    await stop(); await sleep(2000); await w.locator('#arduino-upload-sketch--toolbar').click();
+    await until('MAME', async () => pids().length === 1, 60000).catch(async e => { throw new Error(e.message + ': ' + (await outText()).slice(-800)); });
+    await sleep(6000); const up = pids()[0]; await showDebug();
+    await clicks(3, 300); const r = await watch('debug', 25); noError(); const t0 = Date.now(); await paused(/setup@\S+ Debug\.ino ?19:/, 60000).catch(e => { log(procs()); uploadKilled = true; killAll(); throw e; }); log('     paused after 25 s + ' + (Date.now() - t0) / 1000 + ' s'); await alone();
+    await act('Stop'); await sleep(5000); const left = pids(); uploadKilled = true; killAll(); await sleep(3000);
+    if (r.max !== 2 || r.now !== 2 || String(left) !== up) throw new Error(JSON.stringify(r) + ' ' + up + ' -> ' + left);
+    await start19(); return JSON.stringify(r); };
+  const start19 = async () => { await clicks(1, 0); const r = await watch('start', 15); await paused(/setup@\S+ Debug\.ino ?19:/, 30000); await alone(); return one(r); };
+  if (+process.env.UPDBG) { for (let i = 0; i < +process.env.UPDBG; i++) await step('upload, and debug while its MAME is open ' + i, updbg); return; }
   if (+process.env.ONLYB) {
     const diag = async e => { log(procs()); for (const t of await w.locator('.p-TabBar-tab', { hasText: /^gdb-server/ }).all()) { await t.click().catch(() => { }); await sleep(500); log('-- ' + await t.innerText() + '\n' + await w.evaluate(() => [...document.querySelectorAll('.xterm-rows')].filter(e => e.offsetParent).map(e => e.innerText).join('\n').replace(/\n\s*\n+/g, '\n').slice(-700))); } throw e; };
     const settle = async () => { for (let i = 0; ; i++) { await watch('settle', 12); try { return await alone(); } catch (e) { if (i === 3 || /popup/.test(e.message)) return diag(e); } } };
@@ -161,7 +171,6 @@ async function rapid() {
   const gone = () => until('no session', async () => await threads() === '', 12000).catch(async e => { throw new Error(e.message + ': ' + await threads()); });
   const noError = () => { const e = errors.splice(0); if (e.length) throw new Error('popup: ' + e.join(' | ')); };
   await step('  stop: no session', async () => { await act('Stop'); await gone(); await watch('stop', 3); noError(); });
-  const start19 = async () => { await clicks(1, 0); const r = await watch('start', 15); await paused(/setup@\S+ Debug\.ino ?19:/, 30000); await alone(); return one(r); };
   await step('start', start19);
   for (let k = 0; k < 3; k++) await step(`paused, verify another program and start ${k}: only one session`, async () => {
     const t = fs.readFileSync(ino, 'utf8'), old = pids()[0]; fs.writeFileSync(ino, t.includes('{ 5, 6 }') ? t.replace('{ 5, 6 }', '{ 7, 8 }') : t.replace(/\{ [37], [48] \}/, '{ 5, 6 }')); await sleep(4000); await verify();
@@ -171,14 +180,7 @@ async function rapid() {
   for (const ms of [0, 4000]) await step(`MAME closed ${ms} ms after the pause: no session`, async () => { await start19(); await act('Step Into'); await paused(/add@\S+ Debug\.ino ?13:/); await sleep(ms); killAll(); await watch('closed', 5); const t = await threads(); await shot('closed'); if (t) throw new Error('sessions: ' + t); noError(); });
   await step('MAME closed while starting: no session', async () => { await clicks(1, 0); await until('MAME', async () => pids().length > 0, 20000); await sleep(1500); killAll(); await watch('closed', 8); await gone(); return errors.splice(0).join(' | '); });
   await step('start again', start19);
-  await step('upload, and debug while its MAME is open', async () => {
-    await stop(); await sleep(2000); await w.locator('#arduino-upload-sketch--toolbar').click();
-    await until('MAME', async () => pids().length === 1, 60000).catch(async e => { throw new Error(e.message + ': ' + (await outText()).slice(-800)); });
-    await sleep(6000); const up = pids()[0]; await showDebug();
-    await clicks(3, 300); const r = await watch('debug', 25); noError(); const t0 = Date.now(); await paused(/setup@\S+ Debug\.ino ?19:/, 60000).catch(e => { log(procs()); uploadKilled = true; killAll(); throw e; }); log('     paused after 25 s + ' + (Date.now() - t0) / 1000 + ' s'); await alone();
-    await act('Stop'); await sleep(5000); const left = pids(); uploadKilled = true; killAll(); await sleep(3000);
-    if (r.max !== 2 || r.now !== 2 || String(left) !== up) throw new Error(JSON.stringify(r) + ' ' + up + ' -> ' + left);
-    await start19(); return JSON.stringify(r); });
+  await step('upload, and debug while its MAME is open', updbg);
   await step('close the IDE while debugging: MAME ends', async () => { await Promise.race([app.close(), sleep(15000)]); await until('MAME ended', async () => pids().length === 0, 20000).catch(e => { log(procs()); throw e; }); });
 }
 
