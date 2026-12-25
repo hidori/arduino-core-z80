@@ -1,5 +1,5 @@
 /*
- * Main（Generic CP/M）
+ * UserMain（Generic CP/M）
  *
  * setup() / loop() の代わりに、main() から始まるスケッチ。
  * 文字列を表示して、CP/M に戻る。
@@ -12,6 +12,6 @@
 
 int main(void)
 {
-    c_writestr("HELLO, MAIN!\r\n$");
+    c_writestr("HELLO, USERMAIN!\r\n$");
     return 0;
 }
