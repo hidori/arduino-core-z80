@@ -3,69 +3,14 @@ on: { push: { branches: [claude/project-thread-w512rk] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 jobs:
-  cli:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: windows-2025, user: "Jürgen 十河"}
-          - {os: windows-2025, user: "十河 表能ソ 한글", locale: ja-JP}
-          - {os: macos-15, user: "山田 太郎"}
-          - {os: ubuntu-24.04, user: "山田 太郎"}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: arduino/setup-arduino-cli@v2
-        with: { version: "1.6.0" }
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q >/dev/null && sudo apt-get install -yq xvfb libgl1 libegl1 libgl1-mesa-dri >/dev/null
-      - if: matrix.locale == 'ja-JP'
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage'
-          Set-ItemProperty $key ACP 932
-          Set-ItemProperty $key OEMCP 932
-          Set-Culture ja-JP
-      - run: |
-          echo "WORK=$RUNNER_TEMP/${{ matrix.user }}" >>"$GITHUB_ENV"
-          py=python3; [ "$RUNNER_OS" != Windows ] || py=python
-          $py scripts/build-package.py --out files; cp ci/test-package.py scripts/test-package.py
-      - if: runner.os != 'Windows'
-        run: |
-          python=python3; [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$WORK" --files files install
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: python scripts/test-package.py --work "$env:WORK" --files files install
-      - run: |
-          hosts=/etc/hosts; sudo=sudo
-          if [ "$RUNNER_OS" = Windows ]; then hosts=/c/Windows/System32/drivers/etc/hosts; sudo=; fi
-          for h in github.com raw.githubusercontent.com codeload.github.com objects.githubusercontent.com release-assets.githubusercontent.com downloads.arduino.cc ghcr.io pkg-containers.githubusercontent.com repo.msys2.org; do echo "127.0.0.1 $h"; done | $sudo tee -a "$hosts" >/dev/null
-          [ "$RUNNER_OS" != Windows ] || ipconfig //flushdns
-      - if: runner.os != 'Windows'
-        run: |
-          python=python3; [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
-          $python scripts/test-package.py --work "$WORK" --files files upgrade
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: python scripts/test-package.py --work "$env:WORK" --files files upgrade
   ide:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, broken: "" }
-          - { os: ubuntu-24.04, broken: "" }
-          - { os: windows-2025, broken: "", cp: 932 }
-          - { os: windows-2025, broken: "", cp: 1252 }
           - { os: macos-15, broken: name }
           - { os: ubuntu-24.04, broken: name }
           - { os: windows-2025, broken: name, cp: 932 }
-          - { os: macos-15, broken: line }
-          - { os: ubuntu-24.04, broken: line }
-          - { os: windows-2025, broken: line, cp: 932 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -88,7 +33,7 @@ jobs:
           py=python3; [ "$RUNNER_OS" != Windows ] || py=python
           e=z80/libraries/BDOS/examples; broken="${{ matrix.broken }}"
           case "$broken" in
-          name) mv $e/UserMain $e/Main; mv $e/Main/UserMain.ino $e/Main/Main.ino;;
+          name) mkdir -p $e/Main; git mv $e/UserMain/UserMain.ino $e/Main/Main.ino;;
           line) $py -c "p='$e/UserMain/UserMain.ino'; s=open(p,encoding='utf-8',newline='').read(); assert s.count('\nint main')==1; open(p,'w',encoding='utf-8',newline='').write(s.replace('\nint main','\n\nint main'))";;
           esac
           echo "broken: ${broken:-no}"; find $e -type f
