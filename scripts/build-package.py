@@ -8,7 +8,9 @@
                   z80core-<版>.tar.bz2         Core（ルートは z80core-<版>/）
                   z80-tools-<版>.tar.bz2       ツールをダウンロードするスクリプトと一覧（下を参照）
                   package_z80core_index.json   パッケージインデックス
-  --base-index  公開済みのインデックス。ここにある Core とツールの版は、そのまま残す
+  --base-index  公開済みのインデックス。ここにある Core とツールの版は、そのまま残す。ただし、
+                Core の版がすでにあるとき（公開せず、テストだけをするとき）は、その版の Core と
+                ツールを、手元の内容にする
 
 Core の版は z80/platform.txt の version。Core に入れるのは、git で管理しているファイルだけ
 （取得した ROM やツール、platform.local.txt は入らない）。
@@ -200,8 +202,12 @@ def main():
             base = json.load(f)["packages"][0]
         package["platforms"] = [p for p in base["platforms"] if p["version"] not in WITHDRAWN]
         package["tools"] = base["tools"]
-    if version not in [p["version"] for p in package["platforms"]]:
-        package["platforms"].append(platform)
+    if version in [p["version"] for p in package["platforms"]]:
+        # 公開しないので、手元の内容をテストできるようにする
+        package["platforms"] = [p for p in package["platforms"] if p["version"] != version]
+        package["tools"] = [t for t in package["tools"]
+                            if (t["name"], t["version"]) != (TOOLS, tools["version"])]
+    package["platforms"].append(platform)
     published = [t for t in package["tools"] if (t["name"], t["version"]) == (TOOLS, tools["version"])]
     if not published:
         package["tools"].append(tools)

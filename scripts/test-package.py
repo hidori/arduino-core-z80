@@ -321,6 +321,9 @@ class Tester:
             output = f.read()
         if code != 0:
             raise Failure("arduino-cli が失敗しました（%s）\n%s" % (code, output[-6000:]))
+        # IDE は、インストールのときに UTF-8 でない文字を受け取ると、インストールを失敗にする
+        if args[0] == "core" and "\ufffd" in output:
+            raise Failure("UTF-8 でない文字が表示されました\n" + output[-6000:])
         return output
 
     def tree(self, version):
