@@ -76,12 +76,12 @@ jobs:
     strategy:
       fail-fast: false
       # 空白と、英語以外の文字が入ったユーザー名（user）のフォルダにインストールする場合を確かめる。
-      # Windows は、英語版と日本語版の文字コードで書ける名前にする。「十」「表」「能」「ソ」は、
-      # 日本語版の文字コードで 2 バイト目が \ と同じになる。
+      # Windows は、英語版と日本語版の、それぞれの文字コードで書ける文字と書けない文字を入れる。
+      # 「十」「表」「能」「ソ」は、日本語版の文字コードで 2 バイト目が \ と同じになる。
       matrix:
         include:
-          - {os: windows-2025, user: "Jürgen Müller"}
-          - {os: windows-2025, user: "十河 表能ソ", locale: ja-JP}
+          - {os: windows-2025, user: "Jürgen 十河"}
+          - {os: windows-2025, user: "十河 表能ソ 한글", locale: ja-JP}
           - {os: macos-15, user: "山田 太郎"}
           - {os: ubuntu-24.04, user: "山田 太郎"}
     runs-on: ${{ matrix.os }}

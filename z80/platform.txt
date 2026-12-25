@@ -50,7 +50,7 @@ recipe.objcopy.bin.pattern={compiler.wrapper} {build.output_format} "--bin={comp
 # GDB でデバッグするための ELF（.elf）と、MAME の gdbstub に接続する GDB の設定（.gdb）。
 # SDCC は Z80 の ELF を出せないため、.cdb などから cdb2elf.py で作る（Python 3 が必要）。
 # あわせて、「デバッグを開始」で使う GDB と MAME の ROM がなければ取得する（失敗しても警告だけ）。
-recipe.objcopy.elf.pattern={compiler.wrapper} elf "--python={tools.mame.python}" "--default-python={tools.mame.default_python}" "--rom-dir={tools.mame.rom_dir}" "--gdb-dir={debug.toolchain.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.elf" --adb-dir "{build.path}" --src "{build.source.path}" --src "{build.core.path}" --includes-cache "{build.path}/includes.cache" --gdb-script "{build.path}/{build.project_name}.gdb" --tdesc "{runtime.platform.path}/tools/mame-z80.xml" --port 23946
+recipe.objcopy.elf.pattern={compiler.wrapper} elf "--python={tools.mame.python}" "--default-python={tools.mame.default_python}" "--rom-dir={tools.mame.rom_dir}" "--gdb-dir={debug.toolchain.path}" "{build.path}/{build.project_name}.ihx" "{build.path}/{build.project_name}.elf" --adb-dir "{build.path}" --src "{build.source.path}" --src "{build.core.path}" --includes-cache "{build.path}/includes.cache" --gdb-script "{build.path}/{build.project_name}.gdb" --tdesc "{runtime.platform.path}/tools/mame-z80.xml" --port 23946 --gdb "{debug.cortex-debug.custom.gdbPath}"
 
 # --export-binaries で保存するファイル
 recipe.output.tmp_file={build.project_name}.{build.output_ext}

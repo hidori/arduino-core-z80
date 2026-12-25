@@ -25,6 +25,7 @@ ELF に入れるもの：
   --gdb-script <ファイル>   MAME の gdbstub に接続するための GDB の設定ファイルも作る
   --tdesc <ファイル>        GDB の設定ファイルで読むレジスタ定義（mame-z80.xml）
   --port <番号>             GDB の設定ファイルの mame コマンドで接続するポート（既定 23946）
+  --gdb <ファイル>          使う GDB（Windows で、設定ファイルの文字コードを決めるために読む）
 
 制限：
   - レジスタに割り当てられた変数の位置は、SDCC が .cdb に書いた割り当てをそのまま使う。
@@ -39,6 +40,7 @@ ELF に入れるもの：
 import json
 import os
 import re
+import shutil
 import struct
 import sys
 
@@ -75,7 +77,7 @@ def read_ihx(path):
     upper = 0
     if not os.path.isfile(path):
         die("ファイルがありません: %s" % path)
-    with open(path) as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
             if not line.startswith(":"):
@@ -96,7 +98,8 @@ def read_ihx(path):
 def read_noi(path):
     syms = {}
     if path and os.path.exists(path):
-        with open(path) as f:
+        # ファイルのパス（OS の文字コードと違うことがある）も書いてある
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 p = line.split()
                 if len(p) == 3 and p[0] == "DEF":
@@ -173,7 +176,7 @@ class Debug:
 
     def read(self, path, with_addresses):
         module = None
-        with open(path, errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 line = line.rstrip("\r\n")
                 kind, body = line[:2], line[2:]
@@ -854,16 +857,31 @@ end
 
 # Windows だけで .gdb に入れる設定
 GDB_CD = """
-# GDB のカレントフォルダを移す（IDE はスケッチのフォルダにする）。Windows の GDB は、名前に英語以外の
-# 文字があるフォルダのソースを、.elf にある UTF-8 のパスでは開けず、カレントフォルダから探す。
-# 見つけると、パスを Windows の文字コードで IDE に返すため、IDE がソースを表示できない。
+# GDB のカレントフォルダを移す（IDE はスケッチのフォルダにする）。Windows の GDB は、文字コードが UTF-8 で
+# ないとき（自分で用意した GDB など）、名前に英語以外の文字があるフォルダのソースを、.elf にある UTF-8 の
+# パスでは開けず、カレントフォルダから探す。見つけると、パスを Windows の文字コードで IDE に返すため、
+# IDE がソースを表示できない。
 cd /
 """
 
 
-def write_gdb_script(path, elf, tdesc, port):
-    # Windows の文字コードで書けない文字（説明の日本語）は ? にする
-    with open(path, "w", newline="\n", errors="replace") as f:
+def gdb_encoding(gdb):
+    """GDB がファイル名を読む文字コードを返す（None は OS の文字コード）。
+
+    Windows の GDB は、マニフェストの activeCodePage で変わる（Core の GDB は fetch-tools.ps1 が UTF-8 にする）。"""
+    if os.name == "nt" and gdb:
+        try:
+            with open(shutil.which(gdb) or gdb, "rb") as f:
+                if b">UTF-8</activeCodePage>" in f.read():
+                    return "utf-8"
+        except OSError:
+            pass
+    return None
+
+
+def write_gdb_script(path, elf, tdesc, port, gdb):
+    # その文字コードで書けない文字（説明の日本語など）は ? にする
+    with open(path, "w", newline="\n", encoding=gdb_encoding(gdb), errors="replace") as f:
         f.write(GDB_SCRIPT.format(script=os.path.basename(path), elf=os.path.basename(elf),
                                   tdesc=os.path.abspath(tdesc).replace("\\", "/"), port=port,
                                   cd=GDB_CD if os.name == "nt" else ""))
@@ -872,7 +890,7 @@ def write_gdb_script(path, elf, tdesc, port):
 def main(argv):
     pos = []
     opts = {"src": [], "adb-dir": [], "cdb": None, "noi": None, "gdb-script": None, "tdesc": None,
-            "port": "23946", "includes-cache": None}
+            "port": "23946", "includes-cache": None, "gdb": None}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -902,7 +920,7 @@ def main(argv):
     if opts["gdb-script"]:
         if not opts["tdesc"]:
             die("--gdb-script には --tdesc が必要です")
-        write_gdb_script(opts["gdb-script"], out, opts["tdesc"], int(opts["port"]))
+        write_gdb_script(opts["gdb-script"], out, opts["tdesc"], int(opts["port"]), opts["gdb"])
 
 
 if __name__ == "__main__":

@@ -158,6 +158,7 @@ $img = Join-Path $work 'disk.hd'
 # Create an image of drive A: of the CF card (MAME accepts images with the extension .hd).
 $pyargs = @()
 if ($python.Length -gt 1) { $pyargs = @($python[1..($python.Length - 1)]) }
+$env:PYTHONIOENCODING = 'utf-8'  # Arduino IDE / CLI read the messages in UTF-8
 & $python[0] @pyargs (Join-Path $PSScriptRoot 'mkdisk.py') "--system=$systrack" $img $target
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

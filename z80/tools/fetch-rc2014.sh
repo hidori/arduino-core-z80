@@ -63,6 +63,15 @@ sha1() {
 	fi
 }
 
+download() {
+	echo "download: $2"
+	# サーバーが混んでいるときなどは、やり直す（1 分ほどまで）。途中の失敗は表示しない
+	curl -fsSL --retry 6 -o "$1" "$2" 2>"$tmp/curl.log" || {
+		tail -n 1 "$tmp/curl.log" >&2
+		exit 1
+	}
+}
+
 check() {
 	[ -f "$2" ] && [ "$(sha1 "$2")" = "$1" ]
 }
@@ -77,8 +86,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$dest_dir"
 
 if ! check $rom_sha1 "$rom"; then
-	echo "download: $rom_url"
-	curl -fsSL --retry 3 -o "$tmp/rom.bin" "$rom_url"
+	download "$tmp/rom.bin" "$rom_url"
 	check $rom_sha1 "$tmp/rom.bin" || {
 		echo "error: 24886009.BIN の SHA1 が一致しません" >&2
 		exit 1
@@ -88,8 +96,7 @@ if ! check $rom_sha1 "$rom"; then
 fi
 
 if ! check $systrack_sha1 "$systrack"; then
-	echo "download: $img_url"
-	curl -fsSL --retry 3 -o "$tmp/img.zip" "$img_url"
+	download "$tmp/img.zip" "$img_url"
 	check $img_zip_sha1 "$tmp/img.zip" || {
 		echo "error: CPM Inc Transient Apps SIO2.img.zip の SHA1 が一致しません" >&2
 		exit 1

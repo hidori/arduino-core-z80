@@ -45,10 +45,11 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 | ビルド（.COM の出力） | 確認済み | 確認済み | 確認済み |
 | MAME での実行 | 確認済み | 確認済み | 確認済み |
 | GDB でのデバッグ | 確認済み | 確認済み | 確認済み |
-| 確認した環境 | Ubuntu 24.04 | Windows Server 2025 | macOS 15 |
+| 確認した環境 | Ubuntu 24.04・26.04 | Windows Server 2022・2025 | macOS 15・26・27 |
 
 - Arduino CLI 1.6.0 を使い、GitHub Actions で確認した（SDCC 4.6.0、MAME 0.289、GDB 18.1）。デバッグは、「デバッグを開始」と同じ引数で MAME と GDB を起動して確認した。
-- Arduino IDE 2.3.11 の画面操作も、同じ 3 つの環境で確認した。
+- Debian 13、Fedora 45、Arch Linux、openSUSE Tumbleweed でも、Core の更新以外を確認した。
+- Arduino IDE 2.3.11 の画面操作も、Ubuntu 24.04・26.04、Windows Server 2025、macOS 15・26・27 で確認した。
   - ボードマネージャでのインストール、「検証」、「書き込み」
   - デバッグ画面の開始、ブレークポイント、変数の表示、ステップ実行、続行、一時停止、再起動、停止
 
@@ -93,7 +94,7 @@ Homebrew や MSYS2 をインストールする必要はなく、管理者の権�
 - ダウンロードするファイルの一覧は [`z80/tools/tools.txt`](z80/tools/tools.txt) にある。ファイルは SHA-256 で確かめてから使う。
 - インストールのときにダウンロードできなかった場合と、端末以外から Arduino CLI を実行した場合は、最初のビルドのときにダウンロードする。
 - Core を更新しても、ツールの版が同じならダウンロードし直さない。
-- Linux では、`curl` と `unzip` コマンド、OpenGL のライブラリが必要（Ubuntu では `sudo apt install curl unzip libgl1 libegl1`）。
+- Linux では、`curl` と `unzip` コマンド、OpenGL と libgomp のライブラリが必要（Ubuntu・Debian では `sudo apt install curl unzip libgl1 libegl1 libgomp1`）。
 
 #### 手動でコピーした Core がある場合
 

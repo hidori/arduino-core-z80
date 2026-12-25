@@ -538,7 +538,13 @@ def scenario_running(s, sketch):
     ino = os.path.join(sketch, "HelloWorld.ino")
     if s.wait_stop(5):
         return "ブレークポイントがないのに止まりました"
-    stop = s.pause()
+    # 遅い PC では、CP/M がまだスケッチを読み込んでいることがあるので、loop に入るまで繰り返す
+    for _ in range(10):
+        stop = s.pause()
+        if not stop or stop[1] in ("HelloWorld.ino", "main.c"):
+            break
+        s.cont()
+        time.sleep(5)
     if not stop or stop[1] not in ("HelloWorld.ino", "main.c"):
         return "一時停止：loop の中で止まるべきが %s" % (stop,)
     s.cont()

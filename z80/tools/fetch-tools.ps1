@@ -62,6 +62,34 @@ function Expand-File([string]$file, [string]$dest, [string[]]$options) {
     if ($LASTEXITCODE -ne 0) { throw "cannot extract: $file" }
 }
 
+# The programs of MSYS2 handle the names of files in the ANSI code page, so they cannot open a file if its
+# path has a character that is not in the code page (such as a Japanese user name on English Windows).
+# activeCodePage in the manifest makes the code page of the program UTF-8 (Windows 10 version 1903 or later).
+# The new manifest is written over the old one, which is longer, so the rest of the file does not change.
+$manifest = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">' +
+    '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>' +
+    '<requestedExecutionLevel level="asInvoker"/></requestedPrivileges></security></trustInfo>' +
+    '<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application>' +
+    '<supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>' +
+    '<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>' +
+    '<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>' +
+    '</windowsSettings></application></assembly>'
+
+function Set-Utf8([string]$exe) {
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $data = [IO.File]::ReadAllBytes($exe)
+    $text = $latin1.GetString($data)
+    # GDB has other XML before the manifest, so search from the end.
+    $end = $text.LastIndexOf('</assembly>', [StringComparison]::Ordinal)
+    $start = -1
+    if ($end -ge 0) { $start = $text.LastIndexOf('<?xml ', $end, [StringComparison]::Ordinal) }
+    $size = $end + '</assembly>'.Length - $start
+    if ($start -lt 0 -or $size -gt 4096 -or $size -lt $manifest.Length) { throw "no manifest to change: $exe" }
+    $latin1.GetBytes($manifest.PadRight($size)).CopyTo($data, $start)
+    [IO.File]::WriteAllBytes($exe, $data)
+}
+
 if (-not $Tools) { $Tools = $known }
 foreach ($tool in $Tools) {
     if ($known -notcontains $tool) {
@@ -126,9 +154,17 @@ try {
     $bin = Join-Path $new 'bin'
     if ($Tools -contains 'gdb') {
         foreach ($n in @(@('gdb-multiarch', 'gdb'), @('objdump', 'objdump'), @('nm', 'nm'))) {
-            Copy-Item -LiteralPath (Join-Path $bin ($n[0] + '.exe')) -Destination (
-                Join-Path $bin ('z80-unknown-elf-' + $n[1] + '.exe'))
+            $exe = Join-Path $bin ('z80-unknown-elf-' + $n[1] + '.exe')
+            Copy-Item -LiteralPath (Join-Path $bin ($n[0] + '.exe')) -Destination $exe
+            Set-Utf8 $exe
+            # sdcc.ps1 chooses between objdump.exe / nm.exe and these.
+            if ($n[1] -ne 'gdb') { Copy-Item -LiteralPath $exe -Destination (Join-Path $bin ($n[1] + '-utf8.exe')) }
         }
+    }
+    if ($Tools -contains 'sdcc') {
+        foreach ($n in 'sdcc', 'sdcpp', 'sdasz80', 'sdldz80', 'sdar', 'makebin') { Set-Utf8 (Join-Path $bin "$n.exe") }
+        Get-ChildItem -LiteralPath (Join-Path $new 'libexec\sdcc') -Recurse -Filter 'cc1.exe' |
+            ForEach-Object { Set-Utf8 $_.FullName }
     }
     [IO.File]::WriteAllLines((Join-Path $new 'tools'), [string[]]$Tools)
     [IO.File]::WriteAllLines((Join-Path $new 'packages'), [string[]]$rows)

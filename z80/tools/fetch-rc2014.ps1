@@ -60,6 +60,21 @@ function Test-Sha1([string]$path, [string]$sha1) {
     return [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant() -eq $sha1
 }
 
+function Get-File([string]$url, [string]$file) {
+    Write-Output "download: $url"
+    # Try again when the server is busy (5xx), as "curl --retry 6" in fetch-rc2014.sh does.
+    for ($i = 1; ; $i++) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing
+            return
+        } catch {
+            $response = $_.Exception.Response
+            if ($i -gt 6 -or -not $response -or [int]$response.StatusCode -lt 500) { throw }
+            Start-Sleep -Seconds ([Math]::Pow(2, $i - 1))
+        }
+    }
+}
+
 if ((Test-Sha1 $rom $romSha1) -and (Test-Sha1 $systrack $systrackSha1)) {
     Write-Output "The RC2014 ROM and the CP/M system track already exist: $destDir"
     exit 0
@@ -72,18 +87,16 @@ try {
     New-Item -ItemType Directory -Path $destDir -Force | Out-Null
 
     if (-not (Test-Sha1 $rom $romSha1)) {
-        Write-Output "download: $romUrl"
         $t = Join-Path $tmp 'rom.bin'
-        Invoke-WebRequest -Uri $romUrl -OutFile $t -UseBasicParsing
+        Get-File $romUrl $t
         if (-not (Test-Sha1 $t $romSha1)) { throw "SHA1 mismatch: 24886009.BIN" }
         Copy-Item -LiteralPath $t -Destination $rom -Force
         Write-Output "ROM installed: $rom"
     }
 
     if (-not (Test-Sha1 $systrack $systrackSha1)) {
-        Write-Output "download: $imgUrl"
         $zip = Join-Path $tmp 'img.zip'
-        Invoke-WebRequest -Uri $imgUrl -OutFile $zip -UseBasicParsing
+        Get-File $imgUrl $zip
         if (-not (Test-Sha1 $zip $imgZipSha1)) { throw "SHA1 mismatch: CPM Inc Transient Apps SIO2.img.zip" }
 
         # Read only the system track at the start of the CF image (about 124 MB) without extracting it.

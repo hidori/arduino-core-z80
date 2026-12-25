@@ -96,8 +96,9 @@ if ($bin -ne '') { $env:PATH = $bin.TrimEnd('/', '\') + [IO.Path]::PathSeparator
 
 # SDCC of MSYS2 cannot find its headers and libraries (share\sdcc) by itself when it is started
 # outside MSYS2, so tell it where they are.
-# sdcpp cannot find cc1 from its own path if the path has a character whose second byte is 0x5C
-# (a backslash) in CP932, such as U+5341 or U+8868, so add the folder of cc1 to PATH.
+# If the code page of sdcpp is not UTF-8 (see Set-Utf8 in fetch-tools.ps1), it cannot find cc1 from its
+# own path if the path has a character whose second byte is 0x5C (a backslash) in CP932, such as U+5341
+# or U+8868, so add the folder of cc1 to PATH.
 $sdcc = Get-Command -Name 'sdcc.exe' -CommandType Application -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if ($sdcc) {
@@ -120,36 +121,20 @@ function Invoke-Tool([string]$name, [string[]]$toolArgs) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# The debugger of Arduino IDE starts objdump and nm by itself to list the global variables. They receive
-# the path of the ELF file in the ANSI code page, but read it in the encoding of LC_ALL or LANG (the IDE has
-# the same variables as this script), so the list is empty if the encoding is UTF-8 (Git Bash sets LANG)
-# and the path is not ASCII. In that case, make their code page UTF-8 with activeCodePage in the manifest.
-# They are the copies that fetch-tools.ps1 made of objdump.exe and nm.exe; the originals are not changed.
+# The debugger of Arduino IDE starts objdump and nm by itself to list the global variables. fetch-tools.ps1
+# made them receive the path of the ELF file in UTF-8, but they read it in the encoding of LC_ALL or LANG
+# if set (the IDE has the same variables as this script), so the list is empty if the encoding is not UTF-8
+# (LANG=ja_JP) and the path is not ASCII. In that case, use the original programs (the ANSI code page).
 function Set-SymbolToolEncoding([string]$dir) {
     $locale = @($env:LC_ALL, $env:LC_CTYPE, $env:LANG) | Where-Object { $_ } | Select-Object -First 1
-    $utf8 = "$locale" -match '\.utf-?8$'
-    $mark = Join-Path $dir 'z80-unknown-elf-utf8'
-    if ($utf8 -eq (Test-Path -LiteralPath $mark)) { return }
-    $manifest = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        '<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">' +
-        '<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>' +
-        '<requestedExecutionLevel level="asInvoker"/></requestedPrivileges></security></trustInfo>' +
-        '<application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>' +
-        '<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>' +
-        '</windowsSettings></application></assembly>'
-    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    $ansi = "$locale" -notmatch '^(|C|POSIX)$|\.utf-?8$'
+    $mark = Join-Path $dir 'z80-unknown-elf-ansi'
+    if ($ansi -eq (Test-Path -LiteralPath $mark)) { return }
     foreach ($name in 'objdump', 'nm') {
-        $data = [IO.File]::ReadAllBytes((Join-Path $dir "$name.exe"))
-        if ($utf8) {
-            $text = $latin1.GetString($data)
-            $start = $text.IndexOf('<?xml version="1.0"', [StringComparison]::Ordinal)
-            $end = $text.IndexOf('</assembly>', [Math]::Max($start, 0), [StringComparison]::Ordinal) + 11
-            if ($start -lt 0 -or $end - $start -lt $manifest.Length) { throw "no manifest to change: $name.exe" }
-            $latin1.GetBytes($manifest.PadRight($end - $start)).CopyTo($data, $start)
-        }
-        [IO.File]::WriteAllBytes((Join-Path $dir "z80-unknown-elf-$name.exe"), $data)
+        $from = if ($ansi) { "$name.exe" } else { "$name-utf8.exe" }
+        Copy-Item -LiteralPath (Join-Path $dir $from) -Destination (Join-Path $dir "z80-unknown-elf-$name.exe") -Force
     }
-    if ($utf8) { [IO.File]::WriteAllText($mark, '') } else { Remove-Item -LiteralPath $mark }
+    if ($ansi) { [IO.File]::WriteAllText($mark, '') } else { Remove-Item -LiteralPath $mark }
 }
 
 switch ($cmd) {
@@ -238,8 +223,8 @@ switch ($cmd) {
     }
     'ar' {
         if ($rest.Length -ne 2) { Fail "invalid arguments for ar" }
-        # sdar receives the paths in the ANSI code page, but reads them in the encoding of LC_ALL,
-        # LANG (set by Git Bash) or the regional format of the user. "C" means the ANSI code page.
+        # sdar receives the paths in its code page (see Set-Utf8 in fetch-tools.ps1), but reads them in the
+        # encoding of LC_ALL, LANG or the regional format of the user. "C" means its code page.
         $env:LC_ALL = 'C'
         Invoke-Tool 'sdar' @('rc', $rest[0], $rest[1])
         exit 0
@@ -338,6 +323,7 @@ switch ($cmd) {
         }
         $pyargs = @()
         if ($python.Length -gt 1) { $pyargs = @($python[1..($python.Length - 1)]) }
+        $env:PYTHONIOENCODING = 'utf-8'
         & $python[0] @pyargs (Join-Path $PSScriptRoot 'cdb2elf.py') @rest
         if ($LASTEXITCODE -ne 0) {
             [Console]::Error.WriteLine("sdcc.ps1: warning: failed to create the ELF file for debugging (exit code $LASTEXITCODE)")
