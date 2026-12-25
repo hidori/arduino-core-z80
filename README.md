@@ -229,6 +229,7 @@ Arduino IDE では、Z80 Core のボードを選んでいるときに「ファ�
 | スケッチ | 内容 |
 |---|---|
 | [`BDOS/HelloWorld`](z80/libraries/BDOS/examples/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
+| [`BDOS/Main`](z80/libraries/BDOS/examples/Main/Main.ino) | Generic CP/M で、`setup()` / `loop()` の代わりに `main()` から始まり、文字列を表示して、CP/M に戻る |
 
 ```c
 #include <bdos.h>
