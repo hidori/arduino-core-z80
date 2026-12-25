@@ -67,6 +67,7 @@ import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+sys.dont_write_bytecode = True   # 読み込むモジュールのフォルダに __pycache__ を作らない
 sys.path.insert(0, os.path.join(ROOT, "z80", "tools"))
 import mkdisk  # noqa: E402  z80/tools/mkdisk.py
 sys.path.insert(0, os.path.join(ROOT, "scripts"))

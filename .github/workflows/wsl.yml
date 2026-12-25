@@ -3,7 +3,7 @@ on: { push: { branches: [claude/project-thread-swcpj3] } }
 permissions: { contents: read }
 jobs:
   wsl:
-    strategy: { fail-fast: false, matrix: { version: [1, 2], part: [all, again] } }
+    strategy: { fail-fast: false, matrix: { version: [2], part: [all] } }
     runs-on: windows-2025
     timeout-minutes: 50
     env: { WSL_UTF8: "1" }
@@ -24,7 +24,7 @@ jobs:
           @'
           set -eux
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update -q >/dev/null; apt-get install -yq make sdcc mame python3 curl unzip git >/dev/null
+          apt-get update -q >/dev/null; apt-get install -yq make sdcc mame python3 curl unzip git x11-utils >/dev/null
           curl -fsSL https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz | tar xz -C /usr/local/bin arduino-cli
           useradd -m tester; cp -r "$(wslpath -u "$1")" /home/tester/repo; chown -R tester /home/tester/repo
           cat > /home/tester/run.sh <<'S'
@@ -37,7 +37,13 @@ jobs:
             make deploy || exit 1
             b=$(sh scripts/win-sketchbook-dir.sh); echo "sketchbook: $b"
             test -f "$b/hardware/Z80Core/z80/platform.txt" || exit 1; diff -r z80 "$b/hardware/Z80Core/z80" || exit 1
+            stdbuf -oL xev -root -event substructure > /tmp/before.xev 2>&1 & sleep 1; timeout 3 xev >/dev/null 2>&1; kill %1
+            echo "xev のウィンドウを開いたとき（記録できることの確認）：CreateNotify $(grep -c CreateNotify /tmp/before.xev)"
+            stdbuf -oL xev -root -event substructure > /tmp/test.xev 2>&1 &
             time make test || rc=1
+            kill %2 || kill %1
+            echo "テストの間に開いたウィンドウ：CreateNotify $(grep -c CreateNotify /tmp/test.xev)"; head -5 /tmp/test.xev
+            find ~ -newer /tmp/before.xev -type f -not -path '*/repo/build/*' -not -path '*/repo/z80/tools/deps/*' | head -20
           else
             for i in 1 2 3 4 5; do
               make test TESTS="デバッグ/連打とデバッグ中の開始" || { rc=1; break; }

@@ -1,4 +1,4 @@
-name: all
+name: rapid
 on: { push: { branches: [claude/project-thread-swcpj3] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
@@ -47,7 +47,7 @@ jobs:
           mkdir -p "$book"; cp -r tests/cpm/multi_file-1 tests/cpm/Debug tests/cpm/StdLib "$book/"; echo "ide: $ide"
           if [ "$RUNNER_OS" = Windows ]; then
             cli=$(find "$RUNNER_TEMP/ide" -name arduino-cli.exe | head -1); "$cli" --config-file "$dirs" core update-index >/dev/null; "$cli" --config-file "$dirs" core install arduino:avr --skip-post-install | tail -2; fi
-          export INST_MS=600000; cp ci/gui.js ci/wm.sh "$RUNNER_TEMP/n/"; cd "$RUNNER_TEMP/n"; run=${run/ci\/wm.sh/wm.sh}
+          export INST_MS=600000 RAPID=1; cp ci/gui.js ci/wm.sh "$RUNNER_TEMP/n/"; cd "$RUNNER_TEMP/n"; run=${run/ci\/wm.sh/wm.sh}
           eval "$run node gui.js \"\$ide\" \"\$book\" \"\$RUNNER_TEMP/out\"" && rc=0 || rc=$?
           [ "$RUNNER_OS" != Windows ] || { taskkill //F //IM "Arduino IDE.exe" >/dev/null 2>&1 || true; taskkill //F //IM arduino-cli.exe >/dev/null 2>&1 || true; }
           rm -f "$RUNNER_TEMP/out/backend.txt"; cd "$GITHUB_WORKSPACE"; $py ci/img.py "$RUNNER_TEMP/out"; exit $rc

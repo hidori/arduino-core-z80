@@ -26,3 +26,16 @@ if os.fork()==0:
             except OSError: n+=0
     print('他のプロセスのロックを取れた回数（0 が正しい）：',n,flush=True); os._exit(0)
 os.wait()
+def child(take):
+    r=os.fork()
+    if r==0:
+        try: take(); os._exit(1)
+        except OSError: os._exit(0)
+    return os.waitstatus_to_exitcode(os.waitpid(r,0)[1])==0
+for d in ('/tmp',os.path.expanduser('~')):
+    p=os.path.join(d,'probe.lock')
+    for off in (0,5,1000000007):
+        a=os.open(p,os.O_RDWR|os.O_CREAT); fcntl.lockf(a,fcntl.LOCK_EX|fcntl.LOCK_NB,1,off,0)
+        print(d,'fcntl offset',off,'ほかのプロセスは取れない：',child(lambda: fcntl.lockf(os.open(p,os.O_RDWR),fcntl.LOCK_EX|fcntl.LOCK_NB,1,off,0))); os.close(a)
+    a=os.open(p,os.O_RDWR); fcntl.lockf(a,fcntl.LOCK_EX|fcntl.LOCK_NB); print(d,'fcntl 全体',child(lambda: fcntl.lockf(os.open(p,os.O_RDWR),fcntl.LOCK_EX|fcntl.LOCK_NB))); os.close(a)
+    a=os.open(p,os.O_RDWR); fcntl.flock(a,fcntl.LOCK_EX|fcntl.LOCK_NB); print(d,'flock',child(lambda: fcntl.flock(os.open(p,os.O_RDWR),fcntl.LOCK_EX|fcntl.LOCK_NB))); os.close(a); os.unlink(p)

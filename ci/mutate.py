@@ -62,7 +62,7 @@ M={
  'rom-none':("前提：ROM を取得できない",[(T+'fetch-rc2014.sh',"set -eu\n","set -eu\n[ \"$1\" = --print-dir ] || { echo 'cannot download' >&2; exit 1; }\n")],{'Z80CORE_ROM_DIR':os.path.join(OUT,'no-rom')},B+X+W+D),
 }
 W1={ # Windows では .ps1 を壊す
- 'cc-error':[(T+'sdcc.ps1',"                & (Tool 'sdcc') @($list.ToArray())\n                $code = $LASTEXITCODE","                & (Tool 'sdcc') @($list.ToArray()) | Out-Null\n                $code = 0")],
+ 'cc-error':[(T+'sdcc.ps1',"                & (Tool 'sdcc') @($list.ToArray())\n                $code = $LASTEXITCODE","                & (Tool 'sdcc') @($list.ToArray()) 2>$null | Out-Null\n                $code = 0")],
  'no-link':[(T+'sdcc.ps1',"        Invoke-Tool 'sdcc' @($list.ToArray())","        exit 1")],
  'autoboot':[(T+'run-cpm.ps1',"('CPM\\nA:' + $name + '\\n')","'CPM\\n'")],
  'cpm-name':[(T+'run-cpm.ps1',".Replace('_', '')","")],

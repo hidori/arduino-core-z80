@@ -360,7 +360,7 @@ class Tester:
             # SDCC：ないフォルダを指定すると、そのフォルダから探して失敗する
             write({"compiler.path": missing + "/"})
             output = self.run(compile_args, "settings-no-sdcc", fail=True)
-            if os.path.basename(missing) not in output:
+            if "missing/sdcc" not in re.sub(r"\s", "", output).replace("\\", "/"):   # PowerShell は途中で改行する
                 raise Failure("platform.local.txt の compiler.path が効いていません\n" + output[-3000:])
         finally:
             if os.path.exists(local):

@@ -1,4 +1,4 @@
-name: mut-b
+name: mut-c
 on: { push: { branches: [claude/project-thread-swcpj3] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
@@ -7,10 +7,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04]
+        os: [windows-2025]
         ids:
-          - none elf dot-d mame-cfg rom-folder c_read c_write c_rawio s_bdosver mkdisk
-          - gdb-broken gdb-none mame-none rom-none
+          - cc-error
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

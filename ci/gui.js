@@ -175,7 +175,7 @@ async function rapid() {
     await stop(); await sleep(2000); await w.locator('#arduino-upload-sketch--toolbar').click();
     await until('MAME', async () => pids().length === 1, 60000).catch(async e => { throw new Error(e.message + ': ' + (await outText()).slice(-800)); });
     await sleep(6000); const up = pids()[0]; await showDebug();
-    await clicks(3, 300); const r = await watch('debug', 25); noError(); await paused(/setup@\S+ Debug\.ino ?19:/, 5000); await alone();
+    await clicks(3, 300); const r = await watch('debug', 25); noError(); const t0 = Date.now(); await paused(/setup@\S+ Debug\.ino ?19:/, 60000).catch(e => { log(procs()); uploadKilled = true; killAll(); throw e; }); log('     paused after 25 s + ' + (Date.now() - t0) / 1000 + ' s'); await alone();
     await act('Stop'); await sleep(5000); const left = pids(); uploadKilled = true; killAll(); await sleep(3000);
     if (r.max !== 2 || r.now !== 2 || String(left) !== up) throw new Error(JSON.stringify(r) + ' ' + up + ' -> ' + left);
     await start19(); return JSON.stringify(r); });

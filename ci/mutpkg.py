@@ -107,6 +107,6 @@ if group=='3':
     m('local-rom','tools.mame.rom_dir が効かない',[(P,'"--rom-dir={tools.mame.rom_dir}" "--gdb-dir','"--rom-dir=" "--gdb-dir')],s,'tools.mame.rom_dir か')
     m('local-python','tools.mame.python が効かない',[(P,'elf "--python={tools.mame.python}"','elf "--python="')],s,'tools.mame.rom_dir か')
     m('local-mame','tools.mame.mame が効かない',[(RUN,*w(('--mame=*) opt_mame=${1#--mame=} ;;','--mame=*) ;;'),("$optMame = $a.Substring(7)","$optMame = ''")))],s,'arduino-cli が失敗しました|tools.mame.mame が')
-    m('local-gdb','debug.cortex-debug.custom.gdbPath が効かない',[(P,'debug.cortex-debug.custom.gdbPath={tools.gdb.path}','debug.cortex-debug.custom.gdbPath={tools.gdb.path}\ndebug.cortex-debug.custom.gdbPath.%s={tools.gdb.path}'%{'win32':'windows','darwin':'macosx','linux':'linux'}[sys.platform])],s,'gdbPath が効いていません')
+    m('local-gdb','debug.cortex-debug.custom.gdbPath が効かない',[('boards.txt','cpm.name=','cpm.debug.cortex-debug.custom.gdbPath={tools.gdb.path}\ncpm.name=')],s,'gdbPath が効いていません')
     m('local-sdcc','compiler.path が効かない',[(SH,*w(('bin=${1#--bin=}','bin=$(ls -d "$(dirname "$0")"/../../../../tools/z80-tools/*/deps/bin)/'),("$bin = $rest[0].Substring(6)","$bin = (Get-Item (Join-Path $PSScriptRoot '..\\..\\..\\..\\tools\\z80-tools\\*\\deps\\bin')).FullName + '\\'")))],s,'compiler.path が効いていません|arduino-cli が失敗しません')
 print('OK %d / %d'%(sum(results),len(results))); sys.exit(0 if all(results) else 1)
