@@ -292,9 +292,13 @@ class Tester:
     def gdb(self, sketch):
         """IDE のデバッグと同じ GDB（Z80CORE_GDB があれば、その GDB）。
         ビルドのときに取得されるので、ビルドの後に使う"""
-        return self._once("gdb", lambda: check_gdb(debugcheck.gdb_path_of(self.debug_info(sketch))))
+        conf = self.debug_info(sketch)
+        return self._once("gdb", lambda: check_gdb(debugcheck.gdb_path_of(conf)))
 
     def debug_info(self, sketch):
+        for e in (".elf", ".gdb"):
+            if not os.path.exists(sketch.file(e)):
+                raise Failure("デバッグ用のファイルがビルドでできていません：%s" % sketch.file(e))
         conf = debugcheck.debug_info(self.cli, FQBN, sketch.build, sketch.path, self.env)
         if os.environ.get("Z80CORE_GDB"):
             gdb = shutil.which(os.environ["Z80CORE_GDB"])
@@ -628,7 +632,7 @@ def scenario_no_breakpoint(s, sketch):
     if stop:
         return "ブレークポイントがないのに止まりました：%s" % (stop,)
     stop = s.pause()
-    if not stop or stop[3] is None or stop[3] < 0xD000:
+    if not stop or stop[3] is None or not 0xD000 <= stop[3] <= 0xFFFF:
         return "プログラムが CP/M に戻っていません（一時停止した所 %s）" % (stop,)
     return s.stop(False)
 

@@ -274,6 +274,7 @@ class Tester:
         """「書き込み」。MAME を 25 秒分だけ動かし、終わるときの画面を確かめる"""
         name = "%s-upload-%s" % (phase, os.path.basename(sketch))
         snap = os.path.join(self.artifacts, name + "-screen")
+        shutil.rmtree(snap, ignore_errors=True)
         output = self.run(
             ["upload", "-v", "-b", FQBN, "--input-dir", build, "--upload-property",
              'upload.mame_flags=-seconds_to_run 25 -snapshot_directory "%s"' % snap, sketch],
@@ -324,6 +325,9 @@ class Tester:
             return os.path.exists(os.path.join(self.work, name, "rc2014pro", "24886009.bin"))
 
         print("settings", flush=True)
+        for d in (build, os.path.join(self.work, "rom env"), os.path.join(self.work, "rom local"),
+                  os.path.join(self.work, "mame")):
+            shutil.rmtree(d, ignore_errors=True)
         try:
             # 環境変数：ROM は指定したフォルダに取得する。Python がなければ、デバッグ用の ELF を作らず警告を出す
             env = dict(self.env, Z80CORE_ROM_DIR=os.path.join(self.work, "rom env"), Z80CORE_PYTHON=missing)

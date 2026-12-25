@@ -1,4 +1,4 @@
-name: mutpkg
+name: mutpkg-3
 on: { push: { branches: [claude/project-thread-swcpj3] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025]
+        os: [windows-2025, macos-15, ubuntu-24.04]
         group: [3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

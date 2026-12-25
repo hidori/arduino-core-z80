@@ -71,6 +71,8 @@ W1={ # Windows では .ps1 を壊す
  'rom-none':[(T+'fetch-rc2014.ps1',"$commit = '6eea","[Console]::Error.WriteLine('cannot download'); exit 1\n$commit = '6eea")],
 }
 if WIN:
+    W1['dot-d']=[(T+'sdcc.ps1',"            if ($a -eq '-MMD') { continue }\n            if ($a -eq '-MF') { $i++; continue }\n","")]
+    W1['mame-cfg']=[(T+'run-cpm.ps1'," -cfg_directory $cfgdir","")]
     W1['rom-folder']=[(T+'fetch-rc2014.ps1',"'Z80Core') 'roms'","'Z80Core') 'rom'")]
     for k,e in W1.items(): M[k]=(M[k][0],e)+M[k][2:]
 lock=threading.Lock()
@@ -80,8 +82,8 @@ def run(id):
         shutil.copytree(f'{R}/{f}',f'{d}/{f}',symlinks=True) if os.path.isdir(f'{R}/{f}') else shutil.copy(f'{R}/{f}',f'{d}/{f}')
     shutil.copytree(R+'/build/test-cpm/data',d+'/build/test-cpm/data',symlinks=True)
     for f,a,b in edits:
-        if f=='GDB': g=d+'/z80/tools/deps/bin/z80-unknown-elf-gdb'+('.exe' if WIN else ''); os.remove(g); open(g,'w').write(b); os.chmod(g,0o755); continue
-        if f=='NOGDB': os.rename(d+'/z80/tools/deps',d+'/deps-removed'); continue
+        if f=='GDB': os.makedirs(d+'/z80/tools/deps/bin',exist_ok=True); g=d+'/z80/tools/deps/bin/z80-unknown-elf-gdb'+('.exe' if WIN else ''); os.path.exists(g) and os.remove(g); open(g,'w').write(b); os.chmod(g,0o755); continue
+        if f=='NOGDB': os.path.exists(d+'/z80/tools/deps') and os.rename(d+'/z80/tools/deps',d+'/deps-removed'); continue
         p=d+'/'+f; s=open(p,encoding='utf-8').read()
         if s.count(a)<1: return id,'BAD MUTATION: not found '+f+': '+a,[]
         open(p,'w',encoding='utf-8',newline='\n').write(s.replace(a,b,1))

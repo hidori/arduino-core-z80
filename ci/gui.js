@@ -231,12 +231,12 @@ const big = () => app.evaluate(({ BrowserWindow, screen }) => { const a = screen
   await step('verify Debug', verify);
   await step('start debugging, stop at line 19', async () => { await breakpoint(19); await w.locator('#arduino-start-debug').click(); await sleep(5000); await showDebug(); await paused(/setup@\S+ Debug\.ino ?19:/, 60000); });
   await step('step into add()', async () => { await act('Step Into'); await paused(/add@\S+ Debug\.ino ?13:/); });
-  await step('step over', async () => { await act('Step Over'); await paused(/add@\S+ Debug\.ino ?14:/); return await expand('Local', /sum: ?7/); });
   await step('watch expression a * 10 + b', async () => {
     const h = w.locator('#debug .theia-view-container-part-header, #debug .theia-header', { hasText: /^\s*watch/i }).first(); await h.hover({ timeout: 8000 }); await sleep(500);
     await w.locator('#debug [title="Add Expression"]').first().click({ timeout: 8000 }); await sleep(1000); await w.keyboard.type('a * 10 + b'); await w.keyboard.press('Enter');
     return await until('watch value', async () => { const t = await dbg(); const m = t.replace(/\s+/g, ' ').match(/a \* 10 \+ b: ?34/); return m && m[0]; }, 15000).catch(async e => { throw new Error(e.message + ' ' + (await dbg()).replace(/\s+/g, ' ').slice(0, 1500)); });
   });
+  await step('step over', async () => { await act('Step Over'); await paused(/add@\S+ Debug\.ino ?14:/); return await expand('Local', /sum: ?7/); });
   await step('registers', async () => (await expand('Registers', /\bpc: ?\S+/i)).slice(-400));
   await step('step out', async () => { await act('Step Out'); await paused(/setup@\S+ Debug\.ino ?(19|20):/); });
   await step('continue to a new breakpoint (31)', async () => { await breakpoint(31); await act('Continue'); await paused(/next@\S+ Debug\.ino ?31:/); });

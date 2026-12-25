@@ -339,7 +339,7 @@ GDB は、最初のビルドのときに Core の `tools/deps` に取得する�
 ```sh
 make tools
 mkdir -p ~/Arduino/hardware/Z80Core/z80
-cp -r z80/. ~/Arduino/hardware/Z80Core/z80/
+cp -R z80/. ~/Arduino/hardware/Z80Core/z80/
 ```
 
 ### Windows
