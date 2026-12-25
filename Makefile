@@ -42,5 +42,5 @@ deploy:
 	echo "deploy: $(CORE_DIR)/ -> $$dest"; \
 	rm -rf "$$dest"; \
 	mkdir -p "$$dest"; \
-	cp -r "$(CORE_DIR)/." "$$dest/"; \
+	cp -R "$(CORE_DIR)/." "$$dest/"; \
 	rm -rf "$$dest/tools/deps"
