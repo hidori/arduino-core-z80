@@ -64,6 +64,12 @@ async function item(name, check) {
   if (error) failed.push(name); else passed++;
   await page.screenshot({ path: path.join(out, String(number).padStart(2, '0') + (error ? '-FAIL' : '') + '.jpg'),
     type: 'jpeg', quality: 50, timeout: 20000 }).catch(e => log('     画面を保存できません：' + e.message.split('\n')[0]));
+  return !error;
+}
+
+/** 失敗すると、その後の項目を確かめられない項目 */
+async function required(name, check) {
+  if (!await item(name, check)) throw new Error('続きの項目を確かめられません');
 }
 
 async function until(what, check, ms) {
@@ -201,8 +207,9 @@ async function openSketch(name) {
   await resize();
   await until('ソースが表示される', async () => await page.locator('.monaco-editor .view-line').count() > 3, 60000);
   await sleep(8000);
-  if (/Generic CP\/M/.test(await text('#arduino-toolbar-container'))) return;
-  await page.locator('#arduino-toolbar-container .arduino-boards-toolbar-item').first().click({ timeout: 8000 });
+  const board = '.arduino-boards-toolbar-item-container';
+  if (/Generic CP\/M/.test(await text(board))) return;
+  await page.locator(board).click({ timeout: 8000 });
   await sleep(1000);
   await page.getByText('Select other board and port').first().click({ timeout: 8000 });
   await sleep(1500);
@@ -211,6 +218,7 @@ async function openSketch(name) {
   await page.locator('.dialogOverlay').getByText('Generic CP/M').first().click({ timeout: 8000 });
   await sleep(500);
   await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
+  await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
   await sleep(3000);
 }
 
@@ -372,14 +380,14 @@ async function steps() {
 // ---------------------------------------------------------------------------
 
 async function installItems(url) {
-  await item('環境設定に URL を追加する', async () => {
+  await required('環境設定に URL を追加する', async () => {
     await page.locator('.monaco-editor').first().click({ timeout: 5000 }).catch(() => { });
     await page.keyboard.press(COMMAND_KEY + '+Comma');
     await page.locator('#arduino-settings-dialog-container .theia-input.stretch.with-margin').fill(url, { timeout: 15000 });
     await page.locator('#arduino-settings-dialog-container .theia-button.main').click();
     await sleep(15000);
   });
-  await item('ボードマネージャーでインストールする（ツールも取得する）', async () => {
+  await required('ボードマネージャーでインストールする（ツールも取得する）', async () => {
     await openTab('#boards-list-widget', '#shell-tab-boards-list-widget');
     await page.locator('#boards-list-widget input').first().fill('Z80 Core');
     await sleep(6000);
@@ -404,7 +412,7 @@ async function installItems(url) {
 }
 
 async function sketchItems() {
-  await item('multi_file-1 を開いて、ボードを選ぶ', () => openSketch('multi_file-1'));
+  await required('multi_file-1 を開いて、ボードを選ぶ', () => openSketch('multi_file-1'));
   await item('multi_file-1 を検証する', verify);
   await item('multi_file-1 を書き込む', () => upload('multi_file-1'));
   await item('2 つ目のタブのブレークポイントで止まり、Global と Static の変数が見える', async () => {
@@ -422,13 +430,13 @@ async function sketchItems() {
     return shown.join('、');
   });
   await item('停止すると、MAME が終わる', stop);
-  await item('StdLib を開いて、ボードを選ぶ', () => openSketch('StdLib'));
+  await required('StdLib を開いて、ボードを選ぶ', () => openSketch('StdLib'));
   await item('StdLib を検証する', verify);
   await item('StdLib を書き込む', () => upload('StdLib'));
 }
 
 async function debugItems() {
-  await item('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
+  await required('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
   await item('Debug を検証する', verify);
   await item('デバッグを開始すると、ブレークポイントで止まる', async () => {
     await breakpoint(19);
@@ -677,7 +685,7 @@ function prepare() {
   for (const name of failed) log(' ' + name);
   process.exit(failed.length ? 1 : 0);
 })().catch(async e => {
-  log('FAIL: 途中で終わりました：' + e.stack);
+  log(`FAIL: 途中で終わりました（passed: ${passed}, failed: ${failed.length}）：${e.stack}`);
   if (page) await page.screenshot({ path: path.join(out, 'FAIL.jpg'), type: 'jpeg', timeout: 20000 }).catch(() => { });
   process.exit(1);
 });
