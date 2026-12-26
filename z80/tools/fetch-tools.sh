@@ -189,8 +189,16 @@ for tool in $tools; do
 			g=$(formula guile)
 			guile="export GUILE_SYSTEM_PATH=\"\$deps/$g/share/guile/3.0\" GUILE_SYSTEM_COMPILED_PATH=\"\$deps/$g/lib/guile/3.0/ccache\""
 		fi
-		launcher bin/z80-unknown-elf-gdb "$gdb/bin/gdb" "\"--data-directory=\$deps/$gdb/share/gdb\" " \
-			"$python_env" "$framework" "$guile"
+		data="\$deps/$gdb/share/gdb"
+		open=:
+		if [ "$platform" = linux-x86_64 ]; then
+			# GDB は、このフォルダの名前を Latin-1 とみなして Guile に渡すので、英語以外の文字があると、起動のたびに
+			# 「Exception caught while booting Guile.」と警告する。フォルダを開いて、英語だけの名前で渡す
+			open="exec 9<\"$data\""
+			data=/proc/self/fd/9
+		fi
+		launcher bin/z80-unknown-elf-gdb "$gdb/bin/gdb" "\"--data-directory=$data\" " \
+			"$python_env" "$framework" "$guile" "$open"
 		for name in objdump nm; do
 			launcher "bin/z80-unknown-elf-$name" "$(formula binutils)/bin/$name" ""
 		done

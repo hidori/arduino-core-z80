@@ -919,6 +919,51 @@ class Unwind:
                 name for name, (regnum, _) in BYTE_REGS.items() if REG_NAMES[regnum] in pairs}
         return self._changed[addr]
 
+    @staticmethod
+    def reads(insn):
+        """命令 insn が値を使うレジスタの集合（1 バイトごとの名前）。関数の呼び出しと ret の分は含まない"""
+        op, hl = insn[0], {"h", "l"}
+        plain = ("b", "c", "d", "e", "h", "l", None, "a")
+        if op in (0xDD, 0xFD) and len(insn) > 1:
+            hl = {"ixl", "ixh"} if op == 0xDD else {"iyl", "iyh"}
+            insn, op = insn[1:], insn[1]
+        pair = ({"b", "c"}, {"d", "e"}, hl, set())[op >> 4 & 3]
+        source, dest = ({plain[n]} if plain[n] else hl for n in (op & 7, op >> 3 & 7))
+        if op == 0xCB:
+            return {plain[insn[-1] & 7]} if len(insn) == 2 and plain[insn[-1] & 7] else hl
+        if op == 0xED:
+            sub = insn[1]
+            pair = ({"b", "c"}, {"d", "e"}, hl, set())[sub >> 4 & 3]
+            if sub & 0xCF == 0x43:                     # ld (nn), rr
+                return pair
+            if sub & 0xC7 == 0x42:                     # adc / sbc hl, rr（sbc hl, hl は、前の値によらない）
+                return set() if sub == 0x62 else hl | pair
+            if sub & 0xC6 == 0x40:                     # in r, (c)、out (c), r
+                return {"b", "c"} | ({plain[sub >> 3 & 7]} - {None} if sub & 1 else set())
+            if sub in (0x67, 0x6F):                    # rrd、rld
+                return {"a"} | hl
+            return set("abcdehl") if sub >= 0xA0 else {"a"} if sub in (0x44, 0x47, 0x4F) else set()
+        if op < 0x40:
+            if op & 0xCF == 0x09:                      # add hl, rr
+                return hl | pair
+            if op in (0x02, 0x12):                     # ld (bc), a、ld (de), a
+                return pair | {"a"}
+            if op in (0x0A, 0x1A) or op & 7 == 3:      # ld a, (bc)、ld a, (de)、inc rr、dec rr
+                return pair
+            if op & 6 == 4:                            # inc r、dec r
+                return dest
+            return {0x10: {"b"}, 0x22: hl, 0x32: {"a"}, 0x36: hl}.get(
+                op, {"a"} if op in (0x07, 0x08, 0x0F, 0x17, 0x1F, 0x27, 0x2F) else set())
+        if op < 0x80:                                  # ld r, r'
+            return set() if op == 0x76 else source | (hl if op >> 3 & 7 == 6 else set())
+        if op < 0xC0:                                  # xor a, a などは、前の値によらない
+            return set() if op in (0x97, 0x9F, 0xAF) else {"a"} | source
+        if op & 0xCF == 0xC5:                          # push
+            return pair if op != 0xF5 else {"a"}
+        if op & 7 == 6 or op == 0xD3:
+            return {"a"}
+        return {0xE3: hl, 0xE9: hl, 0xF9: hl, 0xEB: set("dehl"), 0xD9: set("bcdehl")}.get(op, set())
+
     def stack_register(self, addr):
         """push なら (True, レジスタの組)、pop なら (False, レジスタの組)、ほかの命令なら None"""
         insn = self.insn(addr)
@@ -1086,7 +1131,17 @@ class Unwind:
 # --i-code-in-asm で .lst に入るコメント）から、場所と範囲を読む。範囲の外では、GDB は <optimized out> と表示する。
 
 # 一時変数：番号、{ sir@ 元の変数の、SDCC が付けた名前}、[場所]
-TEMP = r"iTemp\d+ \[k(\d+) lr\d+:\d+ so:-?\d+\]\{[^}]*\}\{[^}]*\}(?:\{ sir@ (\w*)\})?(?:\[([^\]]*)\])?"
+TEMP = r"iTemp\d+ \[k(\d+) lr\d+:\d+ so:-?\d+\]\{[^}]*\}\{([^}]*)\}(?:\{ sir@ (\w*)\})?(?:\[([^\]]*)\])?"
+
+
+def temp_size(typ):
+    """中間コードの型（unsigned-int fixed など）→ バイト数。ポインタや構造体などは None"""
+    m = re.match(r"(?:volatile-|const-|unsigned-|signed-|register-)*(_BitInt\((\d+)\)|_Bool|char|int|long-int|long-long-int|float)(?: \w+)*$",
+                 typ.strip())
+    if not m:
+        return None
+    return -(-int(m.group(2)) // 8) if m.group(2) else {
+        "_Bool": 1, "char": 1, "int": 2, "long-int": 4, "float": 4, "long-long-int": 8}[m.group(1)]
 
 
 class ICode:
@@ -1101,15 +1156,19 @@ class ICode:
         self.receives = " = recv " in text      # 引数を受け取る
         self.sends = bool(re.match(r"send |push ", text))  # 引数を渡す
         self.calls = bool(re.search(r"(?:^| = )call ", text))
-        self.temps = [(int(k), rname, (place or "").split()) for k, rname, place in re.findall(TEMP, text)]
+        self.temps = [(int(k), rname, (place or "").split(), temp_size(typ))
+                      for k, typ, rname, place in re.findall(TEMP, text)]
         self.result = self.temps[0][0] if re.match(TEMP + " :?= ", text) else None  # 値が決まる一時変数
         self.uses = [t[0] for t in self.temps[self.result is not None:]]
         self.copies = self.result is not None and len(self.uses) == 1 and " := " in text  # 一時変数の代入だけ
-        m = re.match(r"(?!iTemp)(\w+) \[k\d+ lr\d+:\d+ so:[^]]*\]\{[^}]*\}\{[^}]*\}(?:\[[^]]*\])? := ", text)
+        m = self.result is not None and re.search(r" := ([-+.\w]+) \{[^}]*\}\s*$", text)
+        self.constant = m.group(1) if m else None  # 代入する定数
+        m = re.match(r"(?!iTemp)(\w+) \[k\d+ lr\d+:\d+ so:[^]]*\]\{[^}]*\}\{[^}]*\}(?:\[[^]]*\])? :?= ", text)
         self.stores = m and m.group(1)         # メモリーに置く変数への代入
-        m = re.match(r"(\w+)\(\$\d+\) :", text)
+        m = re.match(r"(\w+)\(\$(\d+)\) :", text)
         self.label = m and m.group(1)
         # 次に実行する中間コード：ラベルの名前と、すぐ後ろに進むかどうか
+        self.number = int(m.group(2)) if m else None
         self.targets = re.findall(r"goto (\w+)", text) + re.findall(r"; (\w+)", text if text.startswith("jtab") else "")
         self.falls = not re.match(r"goto |jtab|ret\b|eproc ", text)
         self.jumps = text.startswith("goto ")
@@ -1125,12 +1184,17 @@ class Function:
         self.codes = []      # 最後の中間コード（ICode）。実行ファイルでの順
         self.names = {}      # 一時変数の番号 → (変数の名前, ブロックの番号)
         self.places = {}     # 一時変数の番号 → バイトごとの場所
+        self.sizes = {}      # 一時変数の番号 → バイト数（最適化で、変数の型より小さくなることがある）
         self.stack = {}      # (変数の名前, ブロックの番号) → スタック上の位置
         self.defs = {}       # (変数の名前, ブロックの番号) → 最適化の前に、値を決めていた中間コードの番号の集合
-        self.dropped = {}    # メモリーに置く変数の名前 → 最適化で消えた代入の、直前の中間コードの番号の集合
+        self.raw = []        # 最適化の前の中間コード（ICode）。ソースでの順
+        self.images = {}     # raw での番号 → 最適化の後で、その代入の値を決める中間コードの番号。値が消えていれば None
+        self.syncs = set()   # ループの前後で、変数の今の値を、同じ変数の別の一時変数に入れる中間コードの番号
         self.levels = {}     # ブロックの番号 → 深さ（read_level）
         self.returns = ""    # 戻り値の型
         self.live = None     # 中間コードごとの、直前と直後に値が要る一時変数の集合
+        self.jumps = {}      # 関数の先頭からの位置 → その位置にある、関数の中へのジャンプ命令の、行き先のラベルの番号
+        self.leaves = {}     # 関数の先頭からの位置 → その位置にある、関数の外へのジャンプ命令と ret が、無条件かどうか
 
     def finish(self, before, after):
         """before・after は、変数を使う範囲ごとに一時変数を分ける処理の前と後の中間コード"""
@@ -1153,10 +1217,7 @@ class Function:
                 self.names.setdefault(temp, names.pop())
 
         self.codes.sort(key=lambda code: code.order)
-        labels = {}
-        for i, code in enumerate(self.codes):
-            if code.label:
-                labels.setdefault(code.label, []).append(i)
+        following = self.following(self.codes)
         live = [set() for _ in range(len(self.codes) + 1)]
         ends = [set() for _ in self.codes]
         changed = True
@@ -1164,14 +1225,115 @@ class Function:
             changed = False
             for i in range(len(self.codes) - 1, -1, -1):
                 code = self.codes[i]
-                end = set(live[i + 1]) if code.falls else set()
-                for target in code.targets:
-                    for j in labels.get(target, ()):
-                        end |= live[j]
+                end = set().union(*(live[j] for j in following[i]))
                 begin = (end - {code.result}) | set(code.uses)
                 if begin != live[i] or end != ends[i]:
                     live[i], ends[i], changed = begin, end, True
         self.live = list(zip(live, ends))
+
+    @staticmethod
+    def following(codes):
+        """中間コードごとの、次に実行する中間コードの位置"""
+        labels = {}
+        for i, code in enumerate(codes):
+            if code.label:
+                labels.setdefault(code.label, []).append(i)
+        return [([i + 1] if code.falls and i + 1 < len(codes) else [])
+                + [j for target in code.targets for j in labels.get(target, ())] for i, code in enumerate(codes)]
+
+    @classmethod
+    def reaching(cls, codes, defs):
+        """中間コードごとの、直前に届いている代入の集合。defs は {代入の位置: 番号}。どの代入も通らない道は -1"""
+        following = cls.following(codes)
+        states = [None] * len(codes)
+        todo = [(0, frozenset((-1,)))] if codes else []
+        while todo:
+            i, state = todo.pop()
+            if states[i] is None or not state <= states[i]:
+                states[i] = state if states[i] is None else states[i] | state
+                state = frozenset((defs[i],)) if i in defs else states[i]
+                todo += [(j, state) for j in following[i]]
+        return states
+
+    def valid(self, name, temps):
+        """変数 name の、ソースでの今の値を持っている中間コードの位置の集合（その直前の値で考える）：
+        {一時変数か、None（メモリーに置いた変数）: 集合}
+
+        最適化で、代入が消えたり、ほかの文の前や後ろに移ったりすると、一時変数の値は、その行での変数の値と違う。
+        最適化の前の中間コードで、その場所に届いている代入が決める値だけを、変数の値とする。"""
+        kept = {code.key: i for i, code in enumerate(self.codes)}
+        raw = {code.key: i for i, code in enumerate(self.raw)}
+        stored = (name, (name[0], 0))  # スタックで渡される引数の名前には、ブロックの番号がない
+        defs = {i for i, code in enumerate(self.raw) if self.names.get(code.result) == name or code.stores in stored}
+        images = {i: self.images.get(i) for i in defs}
+        # 計算した一時変数を変数に代入するところは、計算と代入が、最適化の後の 1 つの中間コードになる
+        first = {key: min(d for d in defs if images[d] == key) for key in set(images.values()) - {None}}
+        # 同じ定数の代入は、どれも同じ値になる（SDCC は、すでにその値なら、代入を消す）
+        constants = {}
+        for d in sorted(defs):
+            if self.raw[d].constant is not None:
+                constants.setdefault(self.raw[d].constant, d)
+
+        def same(d):
+            """代入 d と同じ値を決める代入の代表"""
+            d = first.get(images[d], d)
+            return constants.get(self.raw[d].constant, d)
+        source = self.reaching(self.raw, {d: same(d) for d in defs})
+        # 中間コードごとの、ソースでの位置。最適化で加わった中間コードは、次の（なければ前の）中間コードの位置
+        places, after = [None] * len(self.codes), None
+        for i in range(len(self.codes) - 1, -1, -1):
+            code = self.codes[i]
+            after = raw.get(code.key, after if code.falls else None)
+            places[i] = after
+        for i, code in enumerate(self.codes):
+            if places[i] is None and i and self.codes[i - 1].falls and places[i - 1] is not None:
+                places[i] = places[i - 1]
+        moved = {}   # 中間コードの位置 → その前後を代入が移った、代入の集合
+        for i, place in enumerate(places):
+            moved[i] = {d for d in defs if images[d] in kept and place is not None and self.raw[d].constant is None
+                        and (d < place) != (kept[images[d]] < i)}
+        # 一時変数とメモリーごとの、届いている代入。別の場所への代入の後は、古い値が残っている（-2）
+        stale = dict.fromkeys((kept[key] for key in images.values() if key in kept), -2)
+        held = {}
+        for temp in [None] + temps:
+            held[temp] = self.reaching(self.codes, {**stale, **{
+                i: i for i, code in enumerate(self.codes)
+                if (code.stores in stored if temp is None else code.result == temp)}})
+
+        def origins(i, seen=()):
+            """中間コードの位置 i の代入が決める値は、最適化の前の、どの代入の値か"""
+            if i < 0 or i in seen:
+                return {i} if i < 0 else set()
+            code = self.codes[i]
+            if code.key in first:
+                return {same(first[code.key])}
+            if code.key in self.syncs:  # ループの先頭のラベルの直前での、変数の値
+                j = next((j for j in range(i, len(self.codes))
+                          if not self.codes[j].falls or self.codes[j].label and self.codes[j].key in raw), None)
+                last = raw.get(self.codes[j].key, 0) - 1 if j is not None else -1
+                if last >= 0 and not self.raw[last].falls:  # ループの終わり。そこに来るジャンプの直前の値
+                    label = next((self.codes[j].label for j in range(i, -1, -1) if self.codes[j].label), None)
+                    jumps = [raw.get(code.key) for code in self.codes if label in code.targets]
+                    if jumps and None not in jumps and all(source[j] is not None for j in jumps):
+                        return set().union(*(source[j] for j in jumps))
+                if last < 0 or not self.raw[last].falls or source[last] is None:
+                    return {-2}
+                return {same(last)} if last in defs else source[last]
+            if code.copies and held.get(code.uses[0]) and held[code.uses[0]][i] is not None:
+                return set().union(*(origins(j, (*seen, i)) for j in held[code.uses[0]][i]))
+            return {-2}
+        out = {}
+        for temp in held:
+            out[temp] = set()
+            for i, place in enumerate(places):
+                if place is None or source[place] is None or held[temp][i] is None:
+                    continue
+                found = set().union(*(origins(j) for j in held[temp][i]))
+                # -1（どの代入も通らない道）は、一時変数では値がない（_track で除く）。メモリーでは最初の値
+                if (found == source[place] if temp is None else found | {-1} == source[place] | {-1}) \
+                        and not moved[i] & source[place]:
+                    out[temp].add(i)
+        return out
 
     def ranges(self):
         """中間コードごとの (先頭, 末尾の次)。命令がなければ、先頭 == 末尾の次"""
@@ -1191,6 +1353,52 @@ class Function:
         return [(code.line,) + ranges[i] for i, code in enumerate(self.codes)
                 if i and code.calls and self.codes[i - 1].sends and self.codes[i - 1].line != code.line
                 and ranges[i][0] is not None]
+
+    def merged_lines(self):
+        """命令の行の直し：[(位置, その命令の行, {その命令に含まれる、ほかの行})]
+
+        if・while の行き先が、最後の関数の呼び出しや } だけなら、SDCC は、条件付きの jp f や ret にして、行き先のコードを
+        消す。このとき、消したコードの行を、直前の goto の命令（ループの先頭に戻る jr など）に付ける。そのままでは、
+        ループの中で止めたときに、ループの後の行が表示される。"""
+        labels = {code.label: i for i, code in enumerate(self.codes) if code.label}
+        numbers = {code.number: code.label for code in self.codes if code.label}
+
+        def follow(label):
+            """label に進んだ後に、最初に命令がある所のラベル（goto だけなら、その行き先）"""
+            seen = set()
+            while label in labels and label not in seen:
+                seen.add(label)
+                i = labels[label]
+                while i + 1 < len(self.codes) and self.codes[i].label:
+                    label, i = self.codes[i].label, i + 1
+                if not self.codes[i].jumps:
+                    break
+                label = self.codes[i].targets[0]
+            return label
+        out = []
+        for offset, number in sorted(self.jumps.items()):
+            here = [i for i, code in enumerate(self.codes) if self.addresses.get(code.key) == offset]
+            jump = next((i for i in here if self.codes[i].jumps
+                         and follow(self.codes[i].targets[0]) == follow(numbers.get(number))), None)
+            if jump is None or jump == here[-1]:
+                continue
+            rest = [self.codes[i] for i in here if i > jump]
+            for code in rest:
+                del self.addresses[code.key]
+            out.append((offset, self.codes[jump].line, set()))
+            gone = {code.label for code in rest if code.label}
+            lines = {code.line for code in rest if not code.label}
+            ranges = self.ranges()
+            for i, code in enumerate(self.codes):
+                begin, end = ranges[i]
+                if begin == end and i:  # 比較と条件付きのジャンプを、1 つ前の中間コードがまとめて出している
+                    begin = ranges[i - 1][0]
+                found = [n for n in self.leaves if begin <= n < end] \
+                    if gone & set(code.targets) and None not in (begin, end) else ()
+                if found:
+                    last = max(found)
+                    out.append((last, max(lines) if self.leaves[last] else code.line, lines))
+        return out
 
     def block_range(self, block):
         """ブロックとその中のブロックのコードの範囲"""
@@ -1238,7 +1446,7 @@ def read_functions(stem):
         info.codes = codes
         # 最適化の後の中間コードでは、一時変数に、別の変数の名前が付いていることがある
         for code in raw.get(func, ()):
-            for temp, rname, _ in code.temps:
+            for temp, rname, _, _ in code.temps:
                 if rname:
                     info.names[temp] = variable(func, rname)
         # ブロックの最後の文の後の goto は、行がその文と同じで、ブロックが外側になる。その行で止まったときに、
@@ -1259,15 +1467,15 @@ def read_functions(stem):
             if code.key not in kept and code.copies and code.result in info.names and code.uses[0] not in info.names \
                     and lines.get(code.uses[0]) == {code.line}:
                 info.names[code.uses[0]] = info.names[code.result]
-        # 引数の数が決まっていない関数の引数は、メモリーに置いたまま、計算の間だけ一時変数に入れることがある。
-        # 代入が最適化で消えると、値は一時変数だけにある。
-        last = None
+        # スタックで渡される引数は、メモリーに置いたまま、計算の間だけ一時変数に入れることがある。代入が最適化で
+        # 消えると、値は一時変数だけにある。
         for code in raw.get(func, ()):
-            if code.stores and code.key not in kept:
-                info.dropped.setdefault(code.stores, set()).add(last)
-                if len(code.uses) == 1:
-                    info.names.setdefault(code.uses[0], (code.stores, 0))
-            last = code.key if code.key in kept else last
+            if code.stores:
+                code.stores = variable(func, code.stores)
+                if code.key not in kept and len(code.uses) == 1:
+                    info.names.setdefault(code.uses[0], code.stores)
+        for code in codes:
+            code.stores = code.stores and variable(func, code.stores)
         # ループの中で値が変わる変数は、ループの前で別の一時変数に写して、ループの中ではそちらを使う。元の代入が
         # 最適化で消えていれば、同じ行にある、写す中間コードが、代わりに値を決める。
         first = {code.key for code in raw.get(func, ())}
@@ -1280,10 +1488,29 @@ def read_functions(stem):
             if name and not moved:
                 key = code.key if code.key in kept else copied.get((name, code.line), code.key)
                 info.defs.setdefault(name, set()).add(key)
+        info.raw = raw.get(func, [])
+        info.syncs = {code.key for code in loops.get(func, ())
+                      if code.key in kept - first and code.result in info.names and (
+                          code.constant is not None
+                          or code.copies and info.names.get(code.uses[0]) == info.names[code.result])}
+        results = {}
+        for code in info.raw:
+            results.setdefault(code.result, []).append(code.key)
+        for i, code in enumerate(info.raw):
+            name = info.names.get(code.result)
+            source = results.get(code.uses[0], ()) if (code.stores or code.copies) and len(code.uses) == 1 \
+                and info.names.get(code.uses[0]) == (code.stores or name) else ()
+            if code.key in kept:
+                info.images[i] = code.key
+            elif len(source) == 1 and source[0] in kept:
+                info.images[i] = source[0]
+            else:
+                info.images[i] = None
         for code in codes:
             info.returns = info.returns or code.returns
-            for temp, _, places in code.temps:
+            for temp, _, places, size in code.temps:
                 info.places[temp] = places
+                info.sizes[temp] = size
         info.finish(before.get(func, ()), after.get(func, ()))
 
     module = func = names = start = None
@@ -1306,6 +1533,11 @@ def read_functions(stem):
                 for key in keys:
                     functions[func].addresses.setdefault(key, addr - start)
                 keys = []
+                m = re.search(r"\t(?:j[pr]\t(\w+, )?(?:(\d+)\$)?|ret(\t\w+)?$)", line.rstrip())
+                if m and m.group(2):
+                    functions[func].jumps[addr - start] = int(m.group(2)) - 100
+                elif m:
+                    functions[func].leaves[addr - start] = not (m.group(1) or m.group(3))
                 m = re.search(r"\tC\$\S+\$\d+\$(\d+_\d+)\$(\d+)\t", line)
                 if m:
                     functions[func].levels[int(m.group(2))] = read_level(m.group(1))
@@ -1327,6 +1559,7 @@ class LocalVariables:
         self.start, self.end, self.big_return = start, end, big_return
         self.rows = [row for row in unwind.rows if row[2] == start and row[1] <= end]
         self.addrs = [addr for addr in range(start, end) if addr in unwind.states]
+        self._alive = None
 
     def key(self, sym):
         """.cdb の変数の、中間コードでの (名前, ブロック)。レジスタで渡される引数は、.cdb のブロックが 0 になる。"""
@@ -1348,43 +1581,40 @@ class LocalVariables:
             return [whole + (expr,)] if expr else []
         key = self.key(sym)
         temps = [t for t in self.info.places if self.info.names.get(t) == key]
-        if not temps:
-            offset = self.info.stack.get(key, sym["offset"] if sym["offset"] > 0 else None)
-            return self._stack(self._cfa_offset(offset), *whole) if sym["onstack"] and offset is not None else []
-        found = []
+        valid, found = self.info.valid(key, temps), []
         for temp in temps:
             places = self.info.places[temp]
+            if self.info.sizes[temp] not in (None, sym["size"]):
+                continue  # 使わない上位のバイトの計算が、最適化で消えている
             if places and not {"remat", "err"} & set(places):
-                found += self._track(temp, temps)
-        if sym["onstack"] and sym["name"] in self.info.dropped:
-            # 最初の値は、メモリーにある
-            for begin, end in self._before(self.info.dropped[sym["name"]], temps):
-                found = [f for f in found if f[1] <= begin or end <= f[0]]
-                found += self._stack(self._cfa_offset(sym["offset"]), begin, end)
+                found += self._track(temp, temps, valid[temp])
+        offset = self.info.stack.get(key, sym["offset"] if sym["offset"] > 0 else None)
+        if sym["onstack"] and offset is not None and (not temps or offset > 0):
+            for begin, end in self._spans(valid[None]):
+                for b, e, _ in sorted(found):
+                    if begin < b < end:
+                        found += self._stack(self._cfa_offset(offset), begin, b)
+                    if b < end and begin < e:
+                        begin = max(begin, e)
+                if begin < end:
+                    found += self._stack(self._cfa_offset(offset), begin, end)
         return sorted(found)
 
-    def _before(self, dropped, temps):
-        """dropped の中間コードも、temps の値を決める中間コードも、まだ実行していない命令の範囲：[(先頭, 末尾の次)]"""
-        todo = [self.start + (r[0] if code.result in temps else r[1])
-                for code, r in zip(self.info.codes, self.info.ranges())
-                if r[0] is not None and (code.key in dropped or code.result in temps)]
-        after = set()
-        while todo:
-            addr = todo.pop()
-            if addr not in after:
-                after.add(addr)
-                todo += self.unwind.successors(addr)
-        out = []
-        for addr in self.addrs:
-            if addr not in after:
-                end = addr + len(self.unwind.insn(addr))
-                out.append((out.pop()[0] if out and out[-1][1] == addr else addr, end))
-        return out
+    def _spans(self, valid):
+        """中間コードの位置の集合 → 命令の範囲：[(先頭, 末尾の次)]。関数の先頭の、中間コードのない命令も入れる"""
+        out, last, ranges = [], self.start, self.info.ranges()
+        for i, (begin, end) in enumerate(ranges):
+            if begin is not None and i not in valid:
+                end = self.end if i == len(ranges) - 1 else self.start + end
+                if last < self.start + begin:
+                    out.append((last, self.start + begin))
+                last = max(last, end)
+        return out + [(last, self.end)] * (last < self.end)
 
-    def _track(self, temp, temps):
+    def _track(self, temp, temps, valid):
         """一時変数 temp に変数の値がある命令と、そのときの場所：[(先頭, 末尾の次, DWARF の式)]
 
-        temps は、同じ変数の一時変数。命令を順にたどり、値を決めた後、値がどこに残っているかを調べる。
+        temps は、同じ変数の一時変数。valid は、その値が変数の値である中間コードの位置（Function.valid）。命令を順にたどり、値を決めた後、値がどこに残っているかを調べる。
         SDCC は、関数を呼び出す間などに、レジスタの値をスタックに退避する（push）。退避した値を別のレジスタに
         取り出して、すぐに戻すこともある（スタックの、その下の値を読むため）。
         値がある場所は、レジスタの組ごとに、"reg"・退避した場所（CFA からの距離）・取り出したレジスタの組の集合で表す。"""
@@ -1396,6 +1626,9 @@ class LocalVariables:
         pairs = sorted(regs)
         nowhere, fresh = (frozenset(),) * (len(pairs) + 1), (frozenset(("reg",)),) * (len(pairs) + 1)
         ranges = [(self.start + b, self.start + e) if b is not None else None for b, e in self.info.ranges()]
+        if ranges and ranges[-1]:
+            ranges[-1] = ranges[-1][0], self.end
+        wrong = {addr for i, r in enumerate(ranges) if r and i not in valid for addr in range(*r)}
         needed = set()                 # SDCC が値を残している命令
         entering, falling = {}, {}     # 命令 → 直前に（falling は、前の命令から進んだときだけ）決まる場所
         looping = {}                   # 値を決めるのと同時に分岐する命令（djnz）→ 直後に決まる場所
@@ -1415,13 +1648,32 @@ class LocalVariables:
             at = r[1]
             if state is fresh and pairs:
                 at, state = self._loaded(i, pairs, ranges, fresh, nowhere)
+            if state is not nowhere and code.result == temp and len(self._cells(places)) and not code.receives:
+                stored = self._stored(i, ranges)
+                at, state = (max(at, stored), state) if stored is not None else (at, nowhere)
             later = zip(self.info.codes[i + 1:], ranges[i + 1:])
             jumped = any(c.label for c, _ in itertools.takewhile(lambda x: x[1] and x[1][0] == r[1], later))
             last = r[1] - 2
             if last >= r[0] and last in self.unwind.states and self.unwind.insn(last)[0] == 0x10:
                 looping[last] = state
+            if state is fresh and not {p for p in places if p in BYTE_REGS} <= self.alive(at):
+                state = nowhere        # 使わないバイトは、値を入れる命令が消えていることがある
+            if at != r[1]:             # 値を入れる命令が後ろに移っていれば、それまでは前の値が残っている
+                (falling if jumped else entering).setdefault(r[1], nowhere)
             entering.pop(at, None)
             (falling if jumped else entering)[at] = state
+
+        results = {addr: {self._cfa_offset(n) for n in self._cells(self.info.places.get(code.result, ()))}
+                   for code, r in zip(self.info.codes, ranges) if r for addr in range(*r)}
+
+        def overwritten(addr, insn):
+            """addr の命令が書く、スタックの上の場所（CFA からの位置）の集合"""
+            if insn[0] == 0xDD and len(insn) > 2 and (0x70 <= insn[1] < 0x78 or insn[1] in (0x34, 0x35, 0x36, 0xCB)):
+                row = next((row for row in self.rows if row[0] <= addr < row[1] and row[3] == "ix"), None)
+                return {insn[2] - (insn[2] & 0x80) * 2 - row[4]} if row else set()
+            if 0x70 <= insn[0] < 0x76 or insn[0] in (0x34, 0x35, 0x36, 0x77, 0xE3, 0xFD) or insn == b"\xed\xb0":
+                return results.get(addr, set())  # HL、IY、SP で書いている
+            return set()
 
         def after_insn(addr, state, target):
             if addr in looping:
@@ -1433,8 +1685,10 @@ class LocalVariables:
             sp_after = self.unwind.depth(target)
             call = insn[0] == 0xCD or insn[0] & 0xC7 in (0xC4, 0xC7)
             pushes, stacks = self.unwind.stack_register(addr) or (None, None)
+            lost = overwritten(addr, insn)
             for pair, where in zip(pairs, state):
-                stacked = {n for n in where if isinstance(n, int) and sp_after is not None and n <= sp_after}
+                stacked = {n for n in where if isinstance(n, int) and sp_after is not None and n <= sp_after
+                           and not lost & {-n, 1 - n}}
                 keep = "reg" in where
                 taken = set() if call else {
                     reg for reg in where - {"reg"} if reg in REG_NAMES and not changed & self._bytes(reg)}
@@ -1497,7 +1751,7 @@ class LocalVariables:
         out = []
         for addr in insns:
             state = states[addr]
-            if not state or state == nowhere or not complete and addr not in needed:
+            if not state or state == nowhere or addr in wrong:
                 continue
             end = addr + len(self.unwind.insn(addr))
             spans = [(addr, end, False)]
@@ -1520,6 +1774,51 @@ class LocalVariables:
                     else:
                         out.append(piece)
         return out
+
+    def alive(self, addr):
+        """addr の命令の直前の値を、その後の命令が使うレジスタの集合（1 バイトごとの名前）
+
+        SDCC は、変数の上位のバイトなど、後で使わない値をレジスタに入れる命令を消す。このとき、中間コードでは値が
+        あるはずのレジスタに、関係のない値が残っている。"""
+        if self._alive is None:
+            codes, uses, results = self.info.codes, {}, {}
+
+            def places(code, temps):
+                return {p for t in temps for p in self.info.places.get(t, ()) if p in BYTE_REGS}
+            returned = {p for code in codes if "_return" in code.targets for p in places(code, code.uses)}
+            sent = {p for code in codes if code.sends for p in places(code, code.uses)}
+            args = set()
+            for code, (begin, end) in zip(codes, self.info.ranges()):
+                if code.sends:
+                    args |= places(code, code.uses)
+                if begin is None or not code.calls:
+                    continue
+                for at in range(self.start + begin, self.start + end):
+                    if at in self.unwind.states and self.unwind.insn(at)[0] == 0xCD:
+                        uses[at] = args | places(code, code.uses)
+                        results[at] = places(code, [code.result])
+                args = set()
+            alive, changed = dict.fromkeys(self.addrs, frozenset()), True
+            while changed:
+                changed = False
+                for at in reversed(self.addrs):
+                    insn, after, leaves = self.unwind.insn(at), set(), False
+                    targets = self.unwind.successors(at)
+                    for target in targets:
+                        after |= alive.get(target, frozenset())
+                        leaves = leaves or target not in alive
+                    if insn[0] == 0xCD or insn[0] & 0xC7 == 0xC4:
+                        before = after - results.get(at, set()) | uses.get(at, set(BYTE_REGS))
+                    elif insn == b"\xeb":  # ex de, hl
+                        before = {{"d": "h", "e": "l", "h": "d", "l": "e"}.get(p, p) for p in after}
+                    else:
+                        before = after - self.unwind.changed(at) | self.unwind.reads(insn)
+                    if leaves or not targets or insn[0] & 0xC7 == 0xC0:
+                        before = before | returned | (sent if targets else set())
+                    if before != alive[at]:
+                        alive[at], changed = frozenset(before), True
+            self._alive = alive
+        return self._alive.get(addr, frozenset())
 
     @staticmethod
     def _bytes(pair):
@@ -1554,6 +1853,33 @@ class LocalVariables:
         if len(pairs) == 1 and pushed and pushed[0] and depth is not None:
             return end + len(self.unwind.insn(end)), (frozenset((depth + 2,)),) + fresh[1:]
         return end, nowhere
+
+    def _stored(self, i, ranges):
+        """i 番目の中間コードが決める一時変数の値が、スタックの上の場所に全部入った後の命令。入らなければ None
+
+        値を入れる命令は、SDCC の最適化で、次の中間コードの命令の後ろに移ることがある。"""
+        code, (begin, end) = self.info.codes[i], ranges[i]
+        size = self.info.sizes[code.result]
+        cells = self._cells(self.info.places[code.result])
+        left = set(sorted(cells)[:size]) if len(self.info.places[code.result]) == 1 and size else set(cells)
+        if any(left <= self._cells(self.info.places[use]) for use in code.uses):
+            return end  # 元の値と同じ場所
+        addr, straight = begin, True
+        while addr < self.end and (addr < end or straight):
+            insn = self.unwind.insn(addr)
+            cell = insn[2] - (insn[2] & 0x80) * 2 if len(insn) > 2 and insn[0] == 0xDD else None
+            if cell is not None and (0x70 <= insn[1] <= 0x77 or insn[1] in (0x34, 0x35, 0x36, 0xCB)):
+                left.discard(cell)
+            elif addr < end and (insn[0] in (0x34, 0x35, 0x36, 0xE3) or 0x70 <= insn[0] <= 0x77
+                                 or insn in (b"\xed\xb0", b"\xed\xa0") or insn[0] & 0xCF == 0xC5):
+                left = set()  # HL や SP で書いている
+            elif addr >= end and cell in left:
+                return end    # 読んでいるので、もう入っている
+            addr += len(insn)
+            if not left and addr >= end:
+                return addr if addr > end else end
+            straight = self.unwind.successors(addr - len(insn)) == [addr] and insn[0] != 0xCD
+        return None
 
     def _moved(self, begin, end, temp):
         """begin 〜 end の命令が、変えないはずの temp のレジスタの値を変えるとき、最後に変える命令の次を返す。
@@ -1695,6 +2021,21 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
             late[line, fs + begin] = fs + end
     dbg.lines = [(fname, line, late.get((line, addr), addr)) for fname, line, addr in dbg.lines]
 
+    # ほかの行の命令に付いている行を直す。included は、その命令で止まったときに表示しない行（ブレークポイント用）
+    included = set()
+    for key, (fs, fe) in funcs.items():
+        fdef = dbg.functions.get(key)
+        info = functions.get((fdef["module"], split_name(key)[2])) if fdef else None
+        for offset, line, others in info.merged_lines() if info else ():
+            addr = fs + offset
+            fname = next((f for f, _, a in sorted(dbg.lines, key=lambda r: -r[2]) if fs <= a <= addr), None)
+            if fname is None:
+                continue
+            if not others:
+                dbg.lines = [r for r in dbg.lines if r[2] != addr or r[1] == line]
+            dbg.lines += [(fname, n, addr) for n in others | {line}]
+            included |= {(addr, n) for n in others - {line}}
+
     # ソースファイルごとの行：ファイル名 → [(アドレス, 行)]（同じアドレスの複数の行も残す）
     per_file = {}
     for fname, line, addr in dbg.lines:
@@ -1738,11 +2079,13 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
             first = min(l for _, l in inside)
             last = max(l for _, l in inside)
 
-            def rank(line):
+            def rank(addr, line):
+                if (addr, line) in included:
+                    return (-1, line)
                 if line not in (first, last):
                     return (2, line)
                 return (1, 0) if line == first else (0, 0)
-            inside.sort(key=lambda r: (r[0], rank(r[1])))
+            inside.sort(key=lambda r: (r[0], rank(*r)))
             if inside[0][0] != fs:
                 inside.insert(0, (fs, inside[0][1]))
             sequences.append((fe, inside))

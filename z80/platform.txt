@@ -21,8 +21,10 @@ compiler.wrapper.windows=cmd /d /c call "{runtime.platform.path}\tools\sdcc.bat"
 # 場所を求めるのに使う。どちらも、実行形式（.com）は変わらない。
 # この 3 つは、プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
 # --disable-warning 283：「void setup() {」（引数の void がない書き方。IDE が作る新しいスケッチも同じ）への警告を出さない。
+# --noloopreverse：for (i = 0; i < 10; i++) を、10 から 0 に数える形に変えない。変えると、デバッグのときに i の値が
+# ソースと違って見える。SDCC 4.6.0 には、i の値を使っているループも変えてしまう不具合もある。
 # -Wl-u：リンカがアドレスを確定させたリスト（.rst）を出す。
-compiler.c.flags=-mz80 --std-sdcc11 --disable-warning 283
+compiler.c.flags=-mz80 --std-sdcc11 --noloopreverse --disable-warning 283
 compiler.c.debug_flags=--debug --i-code-in-asm --dump-i-code
 compiler.c.extra_flags=
 compiler.ldflags=-mz80 --no-std-crt0 --debug -Wl-u

@@ -354,6 +354,8 @@ async function checkConsole() {
   const box = await list.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const lines = new Set(), red = new Set();
+  // cortex-debug は、起動した命令や、変数の一覧を読んだことも、エラーと同じ赤い字で書く
+  const own = /^(Launching GDB:|Launching gdb-server:|Reading symbols from |Finished reading symbols from |Thread Warning: watch: )/;
   for (let top = 1, i = 0; top > 0; i++) {
     if (i > 300) throw new Error('デバッグ コンソールを上まで読めません');
     const now = await page.evaluate(() => ({
@@ -363,7 +365,7 @@ async function checkConsole() {
     }));
     for (const row of now.rows) {
       lines.add(row.line);
-      if (row.red) red.add(row.line);
+      if (row.red && !own.test(row.line)) red.add(row.line);
     }
     top = now.top;
     await page.mouse.wheel(0, -100);
