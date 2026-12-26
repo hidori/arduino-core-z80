@@ -1294,8 +1294,8 @@ def scenario_running(s, sketch):
     s.cont()
     s.add_breakpoint_running(ino, 14)
     stop = s.wait_stop(20)
-    if not stop or stop[:3] != ("breakpoint-hit", "HelloWorld.ino", 14):
-        return "実行中に置いたブレークポイント：HelloWorld.ino:14 で止まるべきが %s" % (stop,)
+    if not stop or stop[:3] != ("breakpoint-hit", "HelloWorld.ino", 16):  # 中身が空なので、} の行になる
+        return "実行中に置いたブレークポイント：HelloWorld.ino:16 で止まるべきが %s" % (stop,)
     s.delete_breakpoint(ino, 14)
     s.cont()
     stop = s.wait_stop(5)

@@ -436,14 +436,14 @@ setup:558 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}
 later:454 < setup:558 < main:14 | n=1 '\001'; sum=-
 later:455 < setup:558 < main:14 | i=-; n=1 '\001'; sum=0
 later:456 < setup:558 < main:14 | i=0 '\000'; n=1 '\001'; sum=0
-later:461 < setup:558 < main:14 | d={12762, 13616}; i=0 '\000'; n=1 '\001'; sum=0
+later:461 < setup:558 < main:14 | d=?; i=0 '\000'; n=1 '\001'; sum=0
 later:462 < setup:558 < main:14 | d={10, 20}; i=0 '\000'; n=1 '\001'; sum=0
 later:466 < setup:558 < main:14 | d={10, 20}; i=0 '\000'; n=1 '\001'; sum=0
 later:455 < setup:558 < main:14 | i=0 '\000'; n=1 '\001'; sum=20
 later:456 < setup:558 < main:14 | i=1 '\001'; n=1 '\001'; sum=20
 later:457 < setup:558 < main:14 | i=1 '\001'; n=1 '\001'; sum=20
-later:459 < setup:558 < main:14 | x=-; list="\000\024"; i=1 '\001'; n=1 '\001'; sum=20
-later:461 < setup:558 < main:14 | d={266, 1797}; i=1 '\001'; n=1 '\001'; sum=20
+later:459 < setup:558 < main:14 | x=-; list=?; i=1 '\001'; n=1 '\001'; sum=20
+later:461 < setup:558 < main:14 | d=?; i=1 '\001'; n=1 '\001'; sum=20
 later:462 < setup:558 < main:14 | d={10, 20}; i=1 '\001'; n=1 '\001'; sum=20
 later:466 < setup:558 < main:14 | d={10, 20}; i=1 '\001'; n=1 '\001'; sum=20
 later:455 < setup:558 < main:14 | i=1 '\001'; n=1 '\001'; sum=40
