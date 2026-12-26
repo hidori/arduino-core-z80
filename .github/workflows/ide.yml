@@ -1,0 +1,119 @@
+# Arduino IDE の画面を利用者と同じように操作するテスト（scripts/test-ide.js）。package.yml から使う。
+#
+# AMX のある CPU の Windows では、IDE の中の arduino-cli が壊れることがある（Go の不具合 golang/go#81238）。
+# その CPU に当たったときは、テストしないで、出力の tested を false にする（last が true のときは失敗にする）。
+
+name: ide
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      last:
+        type: boolean
+        default: false
+    outputs:
+      tested:
+        value: ${{ jobs.ide.outputs.tested }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IDE_VERSION: "2.3.11"
+  PLAYWRIGHT_VERSION: "1.63.0"
+
+jobs:
+  ide:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    outputs:
+      tested: ${{ steps.cpu.outputs.tested }}
+    steps:
+      - id: cpu
+        run: |
+          tested=true
+          if [ "$RUNNER_OS" = Windows ]; then
+            cpu=$(powershell -NoProfile -Command '(Get-CimInstance Win32_Processor).Name')
+            echo "$cpu"
+            case "$cpu" in *8573C* | *6973P*) tested=false ;; esac
+          fi
+          echo "tested=$tested" >>"$GITHUB_OUTPUT"
+          if [ "$tested" = false ]; then
+            echo "この CPU では、IDE をテストできない（golang/go#81238）"
+            [ "${{ inputs.last }}" != true ]
+          fi
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        if: steps.cpu.outputs.tested == 'true'
+      - uses: actions/download-artifact@v8
+        if: steps.cpu.outputs.tested == 'true'
+        with:
+          name: package
+          path: files
+      - name: IDE のインストール
+        if: steps.cpu.outputs.tested == 'true'
+        run: |
+          case "$RUNNER_OS" in
+          Windows) file=Windows_64bit.exe ;;
+          macOS) file=macOS_arm64.zip ;;
+          Linux) file=Linux_64bit.zip ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 5 -o "$file" \
+            "https://github.com/arduino/arduino-ide/releases/download/$IDE_VERSION/arduino-ide_${IDE_VERSION}_$file"
+          case "$RUNNER_OS" in
+          Windows)
+            powershell -NoProfile -Command "exit (Start-Process '.\\$file' '/S /allusers' -Wait -PassThru).ExitCode"
+            ide='C:\Program Files\Arduino IDE\Arduino IDE.exe'
+            ;;
+          macOS)
+            ditto -xk "$file" .
+            ide="$RUNNER_TEMP/Arduino IDE.app/Contents/MacOS/Arduino IDE"
+            ;;
+          Linux)
+            unzip -q "$file"
+            ide="$RUNNER_TEMP/arduino-ide_${IDE_VERSION}_Linux_64bit/arduino-ide"
+            sudo apt-get update
+            sudo apt-get install -y xvfb openbox libgl1 libegl1 libgl1-mesa-dri libsecret-1-0
+            # 音の出る装置がないので、音を捨てる装置を使う（ALSA の設定）
+            printf 'pcm.!default { type null }\nctl.!default { type null }\n' | sudo tee /etc/asound.conf
+            ;;
+          esac
+          ls -l "$ide"
+          echo "IDE=$ide" >>"$GITHUB_ENV"
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix playwright "playwright@$PLAYWRIGHT_VERSION"
+          echo "NODE_PATH=$PWD/playwright/node_modules" >>"$GITHUB_ENV"
+      # 後のステップで起動するプログラムは、日本語版の Windows と同じ文字コードで動く
+      - if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage'
+          Set-ItemProperty $key ACP 932
+          Set-ItemProperty $key OEMCP 932
+          Set-Culture ja-JP
+      - name: テスト
+        if: steps.cpu.outputs.tested == 'true' && runner.os != 'Windows'
+        run: |
+          test=(node scripts/test-ide.js --ide "$IDE" --files files --work "$RUNNER_TEMP/ide-test")
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1400x950x24" sh -c 'openbox & sleep 1; "$@"' sh "${test[@]}"
+          else
+            "${test[@]}"
+          fi
+      # Git の bash から起動すると、管理者の特権で、書き込めないフォルダにも書けてしまう
+      - name: テスト (Windows)
+        if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: node scripts/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
+      - if: always() && steps.cpu.outputs.tested == 'true'
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/img.py "$RUNNER_TEMP/ide-test/out"

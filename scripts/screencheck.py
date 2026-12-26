@@ -1,10 +1,13 @@
 """MAME の画面（終わるときに保存される PNG）の確認。scripts/test-cpm.py と scripts/test-package.py から使う。
+scripts/test-ide.js からは、コマンドとして使う（違うところがあれば、表示して終了コード 1 で終わる）：
+  python3 scripts/screencheck.py <PNG> <スケッチの名前> <expected.txt>
 
 「書き込み」では、MAME のシリアル端末（80 文字 x 24 行）にプログラムの出力が出る。端末のフォントは
 リポジトリにないので、出ているべき文字列と画面を 1 文字ずつ対応させ、同じ文字は同じ形、違う文字は
 違う形、文字のない所は空白であることを確かめる。
 """
 
+import sys
 import zlib
 
 COLUMNS, ROWS = 80, 24
@@ -81,3 +84,8 @@ def check_screen(path, sketch, expected):
             if not ok:
                 return "画面の %d 行目の %d 文字目が「%s」ではありません（あるべき行「%s」）" % (r + 1, c + 1, char, text.rstrip())
     return None
+
+
+if __name__ == "__main__":
+    with open(sys.argv[3], encoding="utf-8") as f:
+        sys.exit(check_screen(sys.argv[1], sys.argv[2], f.read()))

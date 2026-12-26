@@ -459,12 +459,18 @@ def main():
     parser.add_argument("--files")
     parser.add_argument("--url")
     parser.add_argument("--window", action="store_true")
-    parser.add_argument("phase", choices=["install", "upgrade", "public"])
+    parser.add_argument("phase", choices=["install", "upgrade", "public", "serve"])
     args = parser.parse_args()
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
 
     url = args.url or "http://127.0.0.1:%d/%s" % (SERVER_PORT, INDEX)
+    if args.phase == "serve":
+        make_local_index(args.files, work)
+        serve(os.path.join(work, "www"))
+        print(url, flush=True)
+        sys.stdin.read()        # 起動したプログラムが終わるまで
+        return 0
     try:
         t = Tester(work, url, args.window)
         t.lock()

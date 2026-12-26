@@ -1,0 +1,682 @@
+// Arduino IDE の画面を利用者と同じように操作して、インストール・ビルド・書き込み・デバッグを確かめる
+// （Windows・macOS・Linux）。
+//
+// 使い方：
+//   node scripts/test-ide.js --ide <IDE の実行ファイル> --files <build-package.py の出力> --work <作業フォルダ>
+//
+// - Node.js の Playwright（1.63.0 で確認）と Python 3 が要る。
+// - IDE と MAME のウィンドウが開く。Linux で画面がないときは、Xvfb とウィンドウマネージャーを使う。
+// - IDE の設定・スケッチブック・インストール先は、<作業フォルダ> の home/ に作る（手元の設定は変えない）。
+//   結果（項目ごとの画面と、IDE のログ）は out/ に置く。
+// - 開始・停止を重ねる項目では、動いている MAME を数え、終わらせる。ほかの MAME が動いていると始めない。
+// - Arduino IDE 2.3.11 は、AMX のある CPU の Windows では、IDE の中の arduino-cli が壊れることがある
+//   （Go の不具合 golang/go#81238）。
+
+const { _electron } = require('playwright');
+const cp = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.dirname(__dirname);
+const WINDOWS = process.platform === 'win32', MAC = process.platform === 'darwin';
+const PYTHON = WINDOWS ? 'python' : 'python3';
+const COMMAND_KEY = MAC ? 'Meta' : 'Control';
+const SKETCHES = ['multi_file-1', 'StdLib', 'Debug'];
+
+const options = {};
+for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
+if (!options.ide || !options.files || !options.work) {
+  console.error('使い方: node test-ide.js --ide <IDE の実行ファイル> --files <フォルダ> --work <作業フォルダ>');
+  process.exit(2);
+}
+const work = path.resolve(options.work);
+// 空白と、英語以外の文字が入ったユーザー名
+const home = path.join(work, 'home', '山田 太郎');
+const out = path.join(work, 'out');
+const ini = path.join(work, 'ini');           // 「書き込み」の MAME が読む mame.ini
+const book = path.join(home, ...(process.platform === 'linux' ? ['Arduino'] : ['Documents', 'Arduino']));
+const data = path.join(home, ...(WINDOWS ? ['AppData', 'Local', 'Arduino15'] : MAC ? ['Library', 'Arduino15'] : ['.arduino15']));
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const log = text => console.log(text);
+
+// ---------------------------------------------------------------------------
+// 項目
+
+let app, page;       // IDE と、操作しているウィンドウ
+let passed = 0;
+const failed = [];
+
+async function item(name, check) {
+  const start = Date.now(), number = passed + failed.length + 1;
+  let error;
+  try {
+    const note = await check();
+    if (note) log(String(note).replace(/^/gm, '     '));
+    const popup = errors.splice(0);
+    if (popup.length) throw new Error('IDE がエラーを表示しました：' + popup.join(' | '));
+  } catch (e) {
+    error = e.message.split('Call log')[0].slice(0, 3000);
+  }
+  const seconds = ((Date.now() - start) / 1000).toFixed(0);
+  log(`[${number}] ${error ? 'FAIL' : 'PASS'}: ${name}（${seconds} 秒）${error ? '\n' + error.replace(/^/gm, ' | ') : ''}`);
+  if (error) failed.push(name); else passed++;
+  await page.screenshot({ path: path.join(out, String(number).padStart(2, '0') + (error ? '-FAIL' : '') + '.jpg'),
+    type: 'jpeg', quality: 50, timeout: 20000 }).catch(e => log('     画面を保存できません：' + e.message.split('\n')[0]));
+}
+
+async function until(what, check, ms) {
+  for (const end = Date.now() + ms; ;) {
+    const value = await check().catch(() => null);
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`${ms / 1000} 秒待っても、次のようになりません：${what}`);
+    await sleep(500);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// プロセス
+
+function run(command, args) {
+  try {
+    return cp.execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
+  } catch (e) {
+    return '';           // pkill と ps は、見つからないときも失敗になる
+  }
+}
+
+/** 動いている MAME のプロセス ID */
+function mames() {
+  if (WINDOWS) {
+    return run('tasklist', ['/FI', 'IMAGENAME eq mame.exe', '/NH', '/FO', 'CSV']).split('\n')
+      .filter(line => /^"mame/i.test(line)).map(line => line.split('","')[1]);
+  }
+  return run('ps', ['axo', 'pid,comm']).split('\n').map(line => line.trim().split(/\s+(.*)/))
+    .filter(([, name]) => /(^|\/)mame$/.test(name || '')).map(([pid]) => pid);
+}
+
+function killMames() {
+  if (WINDOWS) run('taskkill', ['/F', '/IM', 'mame.exe']); else run('pkill', ['-9', '-x', 'mame']);
+}
+
+/** 失敗したときの調査用：MAME と GDB、それを起動したスクリプト */
+function processes() {
+  if (WINDOWS) {
+    return run('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ? { $_.Name -match "mame|gdb" -or '
+      + '$_.CommandLine -match "gdbserver|run-cpm" } | % { "{0} {1} {2}" -f $_.ProcessId, $_.ParentProcessId, $_.Name }']);
+  }
+  return run('ps', ['axo', 'pid,ppid,stat,args']).split('\n').filter(line => /mame|gdb|run-cpm/.test(line))
+    .map(line => line.slice(0, 160)).join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// IDE の画面
+
+const text = selector => page.evaluate(s => {
+  const e = document.querySelector(s);
+  return e ? e.innerText.replace(/\u00a0/g, ' ') : '';
+}, selector);
+const output = () => page.evaluate(() => [...document.querySelectorAll('#outputView .view-line')]
+  .map(e => e.innerText).join('\n').replace(/\u00a0/g, ' '));
+const debugView = () => text('#debug');
+const oneLine = value => value.replace(/\s+/g, ' ').trim();
+
+/** デバッグの画面の、見出し from から見出し to まで */
+async function section(from, to) {
+  const all = await debugView();
+  return oneLine(all.slice(all.search(from), all.search(to))).replace(from, '').trim();
+}
+const threads = () => section(/THREADS/i, /CALL STACK/i);
+const variables = () => section(/VARIABLES/i, /WATCH/i);
+
+// IDE が表示したエラー（項目ごとに確かめる）
+const errors = [], seen = new Set();
+let killedUpload = false;      // 「書き込み」の MAME を、このテストが終わらせた
+
+async function readPopups() {
+  const found = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')]
+    .map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 300))).catch(() => []);
+  for (const popup of found) {
+    if (seen.has(popup)) continue;
+    seen.add(popup);
+    log('     表示：' + popup);
+    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない
+    const other = /downloads?\.arduino|AVR|built-?in|updates/i.test(popup) || killedUpload && /^Upload error/.test(popup);
+    if (/unexpectedly|failed|error/i.test(popup) && !other) errors.push(popup);
+  }
+}
+
+const resize = () => app.evaluate(({ BrowserWindow, screen }) => {
+  const area = screen.getPrimaryDisplay().workArea;
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isVisible()) {
+      window.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, 1400), height: Math.min(area.height, 950) });
+    }
+  }
+});
+
+async function launch() {
+  const env = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!/^(NODE_|Z80CORE_|ARDUINO_|XDG_(CONFIG|DATA|CACHE)_HOME$|LC_|LANG$|PYTHON)/.test(name)) env[name] = value;
+  }
+  env.NO_PROXY = env.no_proxy = '127.0.0.1,localhost';
+  if (WINDOWS) {
+    const local = path.join(home, 'AppData', 'Local'), temp = path.join(local, 'Temp');
+    Object.assign(env, { USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: local, TEMP: temp, TMP: temp });
+  } else {
+    env.HOME = home;
+  }
+  app = await _electron.launch({ executablePath: options.ide, env, cwd: path.dirname(options.ide), timeout: 180000,
+    args: process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [] });
+  for (const stream of [app.process().stdout, app.process().stderr]) {
+    stream.on('data', chunk => fs.appendFileSync(path.join(out, 'ide.log'), chunk));
+  }
+  page = await until('IDE のウィンドウが開く', async () => {
+    for (const window of app.windows()) if (/Arduino IDE/.test(await window.title())) return window;
+  }, 180000);
+  await until('ツールバーが出る', () => page.locator('#arduino-verify-sketch--toolbar').isVisible(), 120000);
+  await sleep(60000);          // 一覧の取得など、起動した後の処理が終わるまで
+  await resize();
+  for (let i = 0; i < 4 && await page.locator('.dialogOverlay').first().isVisible().catch(() => false); i++) {
+    log('     ダイアログを閉じる：' + oneLine(await text('.dialogOverlay')).slice(0, 200));
+    await page.keyboard.press('Escape');
+    await sleep(1500);
+  }
+}
+
+async function openTab(widget, tab) {
+  if (!await page.locator(widget).isVisible().catch(() => false)) await page.locator(tab).click();
+  await sleep(2500);
+}
+
+/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ */
+async function openSketch(name) {
+  await openTab('#arduino-sketchbook-widget', '#shell-tab-arduino-sketchbook-widget');
+  await page.locator('#arduino-sketchbook-widget').getByText(name, { exact: true }).first().dblclick({ timeout: 20000 });
+  page = await until(`${name} のウィンドウが開く`, async () => {
+    for (const window of app.windows()) if ((await window.title()).startsWith(name + ' ')) return window;
+  }, 90000);
+  await resize();
+  await until('ソースが表示される', async () => await page.locator('.monaco-editor .view-line').count() > 3, 60000);
+  await sleep(8000);
+  if (/Generic CP\/M/.test(await text('#arduino-toolbar-container'))) return;
+  await page.locator('#arduino-toolbar-container .arduino-boards-toolbar-item').first().click({ timeout: 8000 });
+  await sleep(1000);
+  await page.getByText('Select other board and port').first().click({ timeout: 8000 });
+  await sleep(1500);
+  await page.keyboard.type('Generic CP');
+  await sleep(2500);
+  await page.locator('.dialogOverlay').getByText('Generic CP/M').first().click({ timeout: 8000 });
+  await sleep(500);
+  await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
+  await sleep(3000);
+}
+
+function checkOutput(all) {
+  const wrong = all.split('\n').filter(line => /error|warning|failed|エラー|警告|失敗/i.test(line));
+  if (wrong.length) throw new Error('出力にエラーか警告があります：\n' + all.slice(-2500));
+}
+
+async function verify() {
+  await page.locator('#arduino-verify-sketch--toolbar').click();
+  const all = await until('検証が終わる', async () => {
+    const now = await output();
+    return /Sketch uses \d+ bytes|Compilation error|Error during build/i.test(now) && now;
+  }, 420000);
+  checkOutput(all);
+  await sleep(1500);
+  return all.match(/Sketch uses.*/)[0];
+}
+
+/** 「書き込み」：MAME のウィンドウが開いてプログラムが動き、画面に expected.txt の内容が出る */
+async function upload(name) {
+  const snapshots = path.join(out, 'upload-' + name);
+  fs.writeFileSync(path.join(ini, 'mame.ini'), `seconds_to_run 25\nsnapshot_directory "${snapshots}"\n`);
+  await page.locator('#arduino-upload-sketch--toolbar').click();
+  await until('MAME が起動する', async () => mames().length === 1, 120000)
+    .catch(async e => { throw new Error(e.message + '\n' + (await output()).slice(-1500)); });
+  await until('MAME が終わる', async () => mames().length === 0, 120000);
+  const all = await until('速度が出る', async () => {
+    const now = await output();
+    return /Average speed/.test(now) && now;
+  }, 20000).catch(async e => { throw new Error(e.message + '\n' + (await output()).slice(-1500)); });
+  checkOutput(all);
+  const shots = fs.readdirSync(path.join(snapshots, 'rc2014pro'));
+  if (shots.length !== 1) throw new Error('MAME の画面が保存されていません：' + shots);
+  cp.execFileSync(PYTHON, [path.join(ROOT, 'scripts', 'screencheck.py'), path.join(snapshots, 'rc2014pro', shots[0]), name,
+    path.join(ROOT, 'tests', 'cpm', name, 'expected.txt')], { encoding: 'utf8', env: { ...process.env, PYTHONUTF8: '1' } });
+  return all.match(/Average speed.*/)[0];
+}
+
+// ---------------------------------------------------------------------------
+// デバッグ
+
+const MARKS = ['codicon-debug-breakpoint', 'theia-debug-breakpoint', 'codicon-debug-stackframe']
+  .map(name => `#theia-main-content-panel [class*="${name}"]:visible`).join(', ');
+
+/** 行番号の左を押して、ブレークポイントを置く（set が false なら外す） */
+async function breakpoint(line, set = true) {
+  const find = () => page.evaluate(number => {
+    const visible = e => e.getBoundingClientRect().height > 0;
+    const editor = [...document.querySelectorAll('#theia-main-content-panel .monaco-editor')]
+      .find(e => e.offsetParent && e.getBoundingClientRect().height > 60);
+    const box = editor.getBoundingClientRect();
+    const mark = [...editor.querySelectorAll('.line-numbers')].find(e => e.innerText.trim() === String(number)
+      && visible(e) && e.getBoundingClientRect().top >= box.top && e.getBoundingClientRect().bottom < box.bottom);
+    const r = mark && mark.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2, mark: r && [r.left, r.top + r.height / 2] };
+  }, line);
+  let place = await find();
+  await page.mouse.move(place.x, place.y);
+  await page.mouse.wheel(0, -3000);
+  await sleep(800);
+  for (let i = 0; i < 40 && !(place = await find()).mark; i++) {
+    await page.mouse.wheel(0, 60);
+    await sleep(400);
+  }
+  if (!place.mark) throw new Error(`${line} 行目が表示されません`);
+  const before = await page.locator(MARKS).count();
+  await page.mouse.click(place.mark[0] - 5, place.mark[1]);
+  await page.mouse.move(place.x, place.y);
+  await sleep(1500);
+  const after = await page.locator(MARKS).count();
+  if (set ? after <= before : after >= before) {
+    throw new Error(`${line} 行目のブレークポイントが変わりません（印の数 ${before} → ${after}）`);
+  }
+}
+
+const clickStart = async (times = 1, interval = 0) => {
+  for (let i = 0; i < times; i++) {
+    await page.locator('#arduino-start-debug').click({ noWaitAfter: true, timeout: 8000 });
+    await sleep(interval);
+  }
+};
+const press = title => page.locator(`.debug-toolbar [title="${title}"]`).first().click({ timeout: 8000 });
+
+/** place（関数とファイルの行の正規表現）で止まるのを待つ */
+async function paused(place, ms = 30000) {
+  return until(`${place} で止まる`, async () => {
+    const all = oneLine(await debugView());
+    return /PAUSED|STOPPED/i.test(all) && place.test(all) && all;
+  }, ms).catch(async e => { throw new Error(`${e.message}\n${(await debugView()).slice(0, 1500)}\n${processes()}`); });
+}
+const inSetup = /setup@\S+ Debug\.ino ?19:/, afterAdd = /setup@\S+ Debug\.ino ?(19|20):/;
+const running = () => until('実行中になる', async () => /RUNNING/i.test(await debugView()), 20000);
+
+/** 変数のグループ（Local など）を、value が見えるまで開く */
+async function expand(group, value) {
+  for (let i = 0; i < 6; i++) {
+    const shown = await variables();
+    if (value.test(shown)) return shown.match(value)[0];
+    const row = page.locator('#debug').getByText(group, { exact: true }).first();
+    await row.scrollIntoViewIfNeeded().catch(() => { });
+    await row.click({ timeout: 5000 }).catch(() => { });
+    await sleep(3000);
+  }
+  throw new Error(`${group} に ${value} がありません：${await variables()}`);
+}
+
+/** 「停止」：MAME が終わり、一覧にデバッグが残らない */
+async function stop() {
+  await press('Stop');
+  await until('MAME が終わる', async () => mames().length === 0, 30000).catch(e => {
+    const left = processes();
+    killMames();
+    throw new Error(`${e.message}\n${left}`);
+  });
+  await noSession();
+}
+const noSession = () => until('一覧にデバッグが残らない', async () => await threads() === '', 15000)
+  .catch(async e => { throw new Error(`${e.message}：${await threads()}`); });
+
+/** 一覧にあるデバッグが 1 つだけで、止まっている */
+async function oneSession() {
+  const list = await threads();
+  if (!/Thread 1 PAUSED/.test(list) || /Generic CP/.test(list) || (list.match(/Thread/g) || []).length !== 1) {
+    throw new Error('一覧のデバッグ：' + list);
+  }
+}
+
+/** seconds 秒の間、MAME の数と IDE の表示を調べる：{max: 同時に動いた最大の数, now: 最後の数} */
+async function watch(seconds) {
+  const start = Date.now(), changes = [];
+  let max = 0;
+  while (Date.now() - start < seconds * 1000) {
+    const now = mames();
+    max = Math.max(max, now.length);
+    if (String(now) !== changes[changes.length - 1]) changes.push(String(now));
+    await readPopups();
+    await sleep(700);
+  }
+  return { max, now: mames().length, changes: changes.map(ids => `[${ids}]`).join(' → ') };
+}
+
+/** 動いた MAME が 1 つだけで、setup() で止まり、操作できる */
+async function startedOnce(seconds) {
+  const result = await watch(seconds);
+  if (result.max !== 1 || result.now !== 1) {
+    throw new Error(`MAME が 1 つだけではありません：最大 ${result.max}、最後 ${result.now}（${result.changes}）\n${processes()}`);
+  }
+  await paused(inSetup);
+  await oneSession();
+}
+async function steps() {
+  await press('Step Into');
+  await paused(/add@\S+ Debug\.ino ?13:/);
+  await press('Step Out');
+  await paused(afterAdd);
+}
+
+// ---------------------------------------------------------------------------
+
+async function installItems(url) {
+  await item('環境設定に URL を追加する', async () => {
+    await page.locator('.monaco-editor').first().click({ timeout: 5000 }).catch(() => { });
+    await page.keyboard.press(COMMAND_KEY + '+Comma');
+    await page.locator('#arduino-settings-dialog-container .theia-input.stretch.with-margin').fill(url, { timeout: 15000 });
+    await page.locator('#arduino-settings-dialog-container .theia-button.main').click();
+    await sleep(15000);
+  });
+  await item('ボードマネージャーでインストールする（ツールも取得する）', async () => {
+    await openTab('#boards-list-widget', '#shell-tab-boards-list-widget');
+    await page.locator('#boards-list-widget input').first().fill('Z80 Core');
+    await sleep(6000);
+    const entry = page.locator('#boards-list-widget .component-list-item', { hasText: 'Z80 Core' }).first();
+    await entry.hover();
+    await entry.locator('button', { hasText: /install/i }).first().click({ timeout: 10000 });
+    await until('インストールが終わる', async () => {
+      const now = await entry.innerText();
+      return /installed|remove/i.test(now) && !/^\s*install\s*$/im.test(now);
+    }, 900000).catch(async e => { throw new Error(`${e.message}\n${(await output()).slice(-2000)}`); });
+    await sleep(3000);
+    checkOutput(await output());
+    const tools = path.join(data, 'packages', 'Z80Core', 'tools', 'z80-tools');
+    const deps = path.join(tools, fs.readdirSync(tools)[0], 'deps');
+    if (!fs.existsSync(path.join(deps, 'packages'))) throw new Error('インストールのときに、ツールが取得されていません：' + deps);
+    await readPopups();
+  });
+  // 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める
+  const cores = path.join(data, 'packages', 'Z80Core', 'hardware', 'z80');
+  fs.writeFileSync(path.join(cores, fs.readdirSync(cores)[0], 'boards.local.txt'),
+    `cpm.menu.mamedebug.none.upload.mame_flags=-inipath "${ini}"\n`);
+}
+
+async function sketchItems() {
+  await item('multi_file-1 を開いて、ボードを選ぶ', () => openSketch('multi_file-1'));
+  await item('multi_file-1 を検証する', verify);
+  await item('multi_file-1 を書き込む', () => upload('multi_file-1'));
+  await item('2 つ目のタブのブレークポイントで止まり、Global と Static の変数が見える', async () => {
+    await page.locator('#theia-main-content-panel .p-TabBar-tab:visible', { hasText: 'tab-2.c' }).first().click({ timeout: 8000 });
+    await sleep(3000);
+    await breakpoint(11);
+    await clickStart();
+    await sleep(5000);
+    await openTab('#debug', '#shell-tab-debug');
+    await paused(/tab_message@\S+ tab-2\.c ?11:/, 60000);
+    const shown = [await expand('Global', /tab_count: ?41/)];
+    await page.locator('#debug').getByText('Global', { exact: true }).first().click();
+    await sleep(1500);
+    shown.push(await expand('Static', /tab_calls: ?0/));
+    return shown.join('、');
+  });
+  await item('停止すると、MAME が終わる', stop);
+  await item('StdLib を開いて、ボードを選ぶ', () => openSketch('StdLib'));
+  await item('StdLib を検証する', verify);
+  await item('StdLib を書き込む', () => upload('StdLib'));
+}
+
+async function debugItems() {
+  await item('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
+  await item('Debug を検証する', verify);
+  await item('デバッグを開始すると、ブレークポイントで止まる', async () => {
+    await breakpoint(19);
+    await clickStart();
+    await sleep(5000);
+    await openTab('#debug', '#shell-tab-debug');
+    await paused(inSetup, 60000);
+  });
+  await item('ステップイン', async () => {
+    await press('Step Into');
+    await paused(/add@\S+ Debug\.ino ?13:/);
+  });
+  await item('ウォッチ式', async () => {
+    await page.locator('#debug .theia-view-container-part-header', { hasText: /^\s*watch/i }).first().hover({ timeout: 8000 });
+    await sleep(500);
+    await page.locator('#debug [title="Add Expression"]').first().click({ timeout: 8000 });
+    await sleep(1000);
+    await page.keyboard.type('a * 10 + b');
+    await page.keyboard.press('Enter');
+    await until('a * 10 + b が 34', async () => /a \* 10 \+ b: ?34\b/.test(oneLine(await debugView())), 15000);
+  });
+  await item('ステップオーバーすると、Local の変数が変わる', async () => {
+    await press('Step Over');
+    await paused(/add@\S+ Debug\.ino ?14:/);
+    return expand('Local', /sum: ?7\b/);
+  });
+  await item('レジスタの値が見える', () => expand('Registers', /\bpc: ?\S+/i));
+  await item('ステップアウト', async () => {
+    await press('Step Out');
+    await paused(afterAdd);
+  });
+  await item('止まっている間に追加したブレークポイントまで、続行する', async () => {
+    await breakpoint(31);
+    await press('Continue');
+    await paused(/next@\S+ Debug\.ino ?31:/);
+  });
+  await item('ブレークポイントを外して再起動し、続行すると、外した所では止まらない', async () => {
+    await breakpoint(31, false);
+    await press('Restart');
+    await sleep(4000);
+    await paused(inSetup);
+    await press('Continue');
+    await running();
+    await sleep(5000);
+    if (/PAUSED/i.test(await debugView())) throw new Error('止まりました：' + (await debugView()).slice(0, 800));
+  });
+  await item('実行中に再起動すると、最初のブレークポイントで止まる', async () => {
+    await press('Restart');
+    await sleep(4000);
+    await paused(inSetup);
+  });
+  await item('止まっている間に再起動しても、最初のブレークポイントで止まる', async () => {
+    await press('Continue');
+    await running();
+    await sleep(2000);
+    await press('Pause');
+    await paused(/./);
+    await press('Restart');
+    await sleep(4000);
+    await paused(inSetup);
+  });
+  await item('「Reset device」でも、最初のブレークポイントで止まる', async () => {
+    await page.locator('.debug-toolbar').getByText(/Reset\s+device/).first().click({ timeout: 8000 });
+    await sleep(4000);
+    await paused(inSetup);
+  });
+  await item('停止すると、MAME が終わる（2）', stop);
+  await item('コンパイルしたファイルをスケッチのフォルダに保存する', async () => {
+    await page.locator('#theia-main-content-panel .monaco-editor .view-line').first().click({ timeout: 8000 });
+    await page.keyboard.press(COMMAND_KEY + '+Alt+KeyS');
+    const folder = path.join(book, 'Debug', 'build', 'Z80Core.z80.cpm');
+    return until('8 種類のファイルができる', async () => {
+      const files = fs.readdirSync(folder);
+      return ['.com', '.elf', '.gdb', '.map', '.cdb', '.hex', '.ihx', '.noi'].every(x => files.includes('Debug.ino' + x)) && files.join(' ');
+    }, 90000);
+  });
+}
+
+/** 「デバッグを開始」「停止」が重なったときと、MAME・IDE を閉じたとき */
+async function startItems() {
+  for (const [times, interval] of [[5, 150], [2, 300], [4, 1500]]) {
+    await item(`「デバッグを開始」を ${interval} ミリ秒ごとに ${times} 回押しても、MAME は 1 つで、操作できる`, async () => {
+      await clickStart(times, interval);
+      await startedOnce(30);
+      await steps();
+      await stop();
+    });
+    await sleep(3000);
+  }
+  await item('デバッグ中に「デバッグを開始」を押しても、MAME は 1 つで、操作できる', async () => {
+    await clickStart();
+    await startedOnce(15);
+    await clickStart();
+    await startedOnce(20);
+    await steps();
+  });
+  await item('停止してすぐ開始することを 3 回繰り返す', async () => {
+    for (let i = 0; i < 3; i++) {
+      await press('Stop');
+      await clickStart();
+      await startedOnce(15);
+    }
+    await steps();
+    await stop();
+  });
+  for (const ms of [1000, 2500, 5000]) {
+    await item(`開始の ${ms / 1000} 秒後に停止すると、MAME が残らない`, async () => {
+      await sleep(3000);
+      await clickStart();
+      await sleep(ms);
+      await press('Stop');
+      const result = await watch(15);
+      if (result.now) {
+        killMames();
+        throw new Error('MAME が残っています：' + result.changes);
+      }
+      await noSession();
+    });
+  }
+  for (const ms of [800, 2500, 5000]) {
+    await item(`開始の ${ms / 1000} 秒後に停止し、すぐ開始しても、止まって操作できる`, async () => {
+      await sleep(3000);
+      await clickStart();
+      await sleep(ms);
+      await press('Stop');
+      await clickStart();
+      await startedOnce(20);
+      await stop();
+    });
+  }
+  await item('デバッグ中にソースを変えて検証し、開始すると、新しいプログラムに変わる', async () => {
+    await clickStart();
+    await startedOnce(15);
+    const [before] = mames(), sketch = path.join(book, 'Debug', 'Debug.ino');
+    fs.writeFileSync(sketch, fs.readFileSync(sketch, 'utf8').replace('{ 3, 4 }', '{ 5, 6 }'));
+    await sleep(4000);
+    await verify();
+    await clickStart();
+    await startedOnce(20);
+    if (mames()[0] === before) throw new Error('MAME が、前のプログラムのままです');
+    await press('Step Into');
+    await paused(/add@\S+ Debug\.ino ?13:/);
+    const shown = await expand('Local', /a: ?5\b/);
+    await stop();
+    return shown;
+  });
+  await item('実行中に MAME を閉じると、デバッグも終わる', async () => {
+    await clickStart();
+    await startedOnce(15);
+    await press('Continue');
+    await running();
+    await sleep(3000);
+    killMames();
+    await noSession();
+    await readPopups();
+  });
+  await item('止まっている間に MAME を閉じると、デバッグも終わる', async () => {
+    await clickStart();
+    await startedOnce(15);
+    await steps();
+    killMames();
+    await noSession();
+    await readPopups();
+  });
+  await item('「書き込み」の MAME を開いたままデバッグでき、停止しても、書き込みの MAME は残る', async () => {
+    fs.writeFileSync(path.join(ini, 'mame.ini'), '');
+    await page.locator('#arduino-upload-sketch--toolbar').click();
+    await until('書き込みの MAME が起動する', async () => mames().length === 1, 120000);
+    const [uploaded] = mames();
+    await sleep(6000);
+    killedUpload = true;
+    await clickStart();
+    const result = await watch(20);
+    if (result.max !== 2 || result.now !== 2) throw new Error('MAME が 2 つではありません：' + result.changes);
+    await paused(inSetup, 60000);
+    await oneSession();
+    await press('Stop');
+    await sleep(5000);
+    const left = mames();
+    killMames();
+    if (String(left) !== uploaded) throw new Error(`残った MAME [${left}]（書き込みの MAME は ${uploaded}）`);
+    await sleep(3000);
+  });
+  await item('デバッグ中に IDE を閉じると、MAME も終わる', async () => {
+    await clickStart();
+    await startedOnce(15);
+    await readPopups();
+    const closing = app.close().catch(() => { });
+    await Promise.race([closing, sleep(15000)]);
+    await until('MAME が終わる', async () => mames().length === 0, 20000)
+      .catch(e => { throw new Error(`${e.message}\n${processes()}`); });
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+/** インデックスとアーカイブを配るサーバー（scripts/test-package.py）を起動して、URL を返す */
+function serve() {
+  const server = cp.spawn(PYTHON, [path.join(ROOT, 'scripts', 'test-package.py'), '--work', path.join(work, 'server'),
+    '--files', path.resolve(options.files), 'serve'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  return new Promise((resolve, reject) => {
+    let all = '';
+    server.stdout.on('data', chunk => {
+      all += chunk;
+      const url = all.match(/^http:\S+/m);
+      if (url) resolve(url[0]);
+    });
+    server.on('exit', code => reject(new Error(`サーバーが終わりました（${code}）：${all}`)));
+  });
+}
+
+function prepare() {
+  if (mames().length) throw new Error('MAME が動いています。終わらせてから実行してください。');
+  for (const folder of [out, ini, book]) fs.mkdirSync(folder, { recursive: true });
+  for (const name of SKETCHES) {
+    const target = path.join(book, name);
+    fs.mkdirSync(target);
+    for (const file of fs.readdirSync(path.join(ROOT, 'tests', 'cpm', name))) {
+      if (/\.(ino|c|h|S)$/.test(file)) fs.copyFileSync(path.join(ROOT, 'tests', 'cpm', name, file), path.join(target, file));
+    }
+  }
+  if (!WINDOWS) return;
+  // IDE は、フォルダの場所を環境変数からではなく OS から調べるので、設定ファイルで指定する
+  fs.mkdirSync(path.join(home, 'AppData', 'Local', 'Temp'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.arduinoIDE'));
+  const config = path.join(home, '.arduinoIDE', 'arduino-cli.yaml'), slash = name => name.replace(/\\/g, '/');
+  fs.writeFileSync(config, 'board_manager:\n  additional_urls: []\n'
+    + `directories:\n  data: "${slash(data)}"\n  user: "${slash(book)}"\n`);
+  // IDE は最初の起動で arduino:avr を入れ、そのドライバーの確認の画面で止まる。先に、ドライバーなしで入れておく
+  const cli = path.join(path.dirname(options.ide), 'resources', 'app', 'lib', 'backend', 'resources', 'arduino-cli.exe');
+  for (const args of [['core', 'update-index'], ['core', 'install', 'arduino:avr', '--skip-post-install']]) {
+    cp.execFileSync(cli, ['--config-file', config, ...args], { stdio: ['ignore', 'ignore', 'inherit'] });
+  }
+}
+
+(async () => {
+  prepare();
+  const url = await serve();
+  await launch();
+  await installItems(url);
+  await sketchItems();
+  await debugItems();
+  await startItems();
+  log(`\npassed: ${passed}, failed: ${failed.length}`);
+  for (const name of failed) log(' ' + name);
+  process.exit(failed.length ? 1 : 0);
+})().catch(async e => {
+  log('FAIL: 途中で終わりました：' + e.stack);
+  if (page) await page.screenshot({ path: path.join(out, 'FAIL.jpg'), type: 'jpeg', timeout: 20000 }).catch(() => { });
+  process.exit(1);
+});
