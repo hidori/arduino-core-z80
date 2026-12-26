@@ -1,0 +1,40 @@
+name: mut-old
+on: { push: { branches: [claude/project-thread-swcpj3] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  mut:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+        ids:
+          - none link-all rom-folder dot-d mame-cfg crt0-return termcpm bss init loop-once setup-twice writestr-twice stat readstr bdos-hl c_read c_write c_rawio s_bdosver
+          - mkdisk max-size cc-error lib-arch elf warning no-link cpm-name menu-builtin menu-gdbstub
+          - autoboot fullscreen gdb-mame line-off line-rank no-debug registers static wait-cpm restart
+          - stop again close late-start extra-stop gdb-broken gdb-none mame-none rom-none
+        include:
+          - { os: macos-15, ids: rom-tmp }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with: { version: "1.6.0" }
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq sdcc mame >/dev/null
+          echo /usr/games >>"$GITHUB_PATH"
+      - if: runner.os == 'macOS'
+        run: brew install -q sdcc mame
+      - if: runner.os == 'Windows'
+        run: |
+          cp -r z80/tools "$RUNNER_TEMP/tools"
+          cmd //c "$(cygpath -w "$RUNNER_TEMP/tools/fetch-tools.bat")" sdcc mame
+          cygpath -w "$RUNNER_TEMP/tools/deps/bin" >>"$GITHUB_PATH"
+      - run: |
+          py=python3; [ "$RUNNER_OS" != Windows ] || py=python
+          export PYTHONUTF8=1
+          $py scripts/test-cpm.py ビルド/HelloWorld ビルド/Step
+          JOBS=2 KEEPGOING=1 $py ci/mutate.py "$RUNNER_TEMP/mut" ${{ matrix.ids }}

@@ -53,6 +53,7 @@ async function item(name, check) {
   try {
     const note = await check();
     if (note) log(String(note).replace(/^/gm, '     '));
+    await readPopups();
     const popup = errors.splice(0);
     if (popup.length) throw new Error('IDE がエラーを表示しました：' + popup.join(' | '));
   } catch (e) {
