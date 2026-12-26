@@ -79,6 +79,7 @@ if WIN:
     W1['mame-cfg']=[(T+'run-cpm.ps1'," -cfg_directory $cfgdir","")]
     W1['rom-folder']=[(T+'fetch-rc2014.ps1',"'Z80Core') 'roms'","'Z80Core') 'rom'")]
     for k,e in W1.items(): M[k]=(M[k][0],e)+M[k][2:]
+M['control']=("壊さない。この実行のすべての壊し方と同じ項目が、合格しなければならない",[],{},[]); CONTROL=[]
 lock=threading.Lock()
 def run(id):
     desc,edits,env,want=M[id]; d=os.path.join(OUT,id); os.makedirs(d)
@@ -93,9 +94,9 @@ def run(id):
         if s.count(a)<1: return id,'BAD MUTATION: not found '+f+': '+a,[]
         open(p,'w',encoding='utf-8',newline='\n').write(s.replace(a,b,1))
     e=dict(os.environ,**env); e.pop('PYTHONUNBUFFERED',None)
-    port="デバッグ/コマンドライン" in want
+    port="デバッグ/コマンドライン" in (want or CONTROL)
     if port: lock.acquire()
-    try: r=subprocess.run([sys.executable,'scripts/test-cpm.py']+(want or ['ビルド/HelloWorld','行の対応/HelloWorld','実行/HelloWorld','デバッグ/Debug','書き込み/multi_file-1','書き込み/MAME内蔵デバッガ','ビルドの失敗/TooLarge','ビルドの失敗/UndefinedName','スケッチ例','エクスポート','ROMフォルダ']),cwd=d,env=e,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    try: r=subprocess.run([sys.executable,'scripts/test-cpm.py']+(want or id=='control' and CONTROL or ['ビルド/HelloWorld','行の対応/HelloWorld','実行/HelloWorld','デバッグ/Debug','書き込み/multi_file-1','書き込み/MAME内蔵デバッガ','ビルドの失敗/TooLarge','ビルドの失敗/UndefinedName','スケッチ例','エクスポート','ROMフォルダ']),cwd=d,env=e,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     finally:
         if port: lock.release()
     o=r.stdout.decode('utf-8','replace'); open(d+'/test.txt','w',encoding='utf-8').write(o)
@@ -110,6 +111,7 @@ def run(id):
     return id,desc+'\n     '+'\n     '.join(ev),miss
 if __name__=='__main__':
     t0=time.time(); ids=[i for i in ONLY if i in M] or list(M); print('この OS にはない壊し方：',[i for i in ONLY if i not in M]); covered=set(); bad=0
+    CONTROL.extend(sorted({w for i in ids for w in M[i][3]})); ids=['control']*bool(CONTROL)+[i for i in ids if i!='control']
     with ThreadPoolExecutor(int(os.environ.get('JOBS','3'))) as ex:
         for id,desc,miss in ex.map(run,ids):
             print(('OK  ' if not miss and not desc.startswith('BAD') else 'NG  ')+id,desc,'／失敗しなかった：'+' '.join(miss) if miss else '',flush=True)
