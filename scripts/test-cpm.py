@@ -6,6 +6,7 @@
 
   ビルド/<名前>        tests/cpm/ のスケッチと、Core 同梱ライブラリのサンプル（z80/libraries/*/examples/）を
                        ビルドできること。警告が 1 つでも出たら失敗にする。bdos.h の使わない関数が入らないこと
+  標準ライブラリ       SDCC の標準ライブラリを、1 つの場所からだけリンクすること
   エクスポート         「コンパイル済みバイナリをエクスポート」で、README.md にあるファイルができ、内容が合っていること
   スケッチ例           サンプルが、このボードのスケッチ例として出ること
   ROMフォルダ          ROM を置く場所が README.md のとおりであること
@@ -343,13 +344,15 @@ class Tester:
 
     # --- ビルド ---------------------------------------------------------------
 
-    def compile(self, path, out, env=None):
-        """ビルドして、(成功したか, 出力) を返す"""
+    def compile(self, path, out, env=None, compiler=None):
+        """ビルドして、(成功したか, 出力) を返す。compiler は、使う SDCC のフォルダ（末尾に / を付ける）"""
         shutil.rmtree(out, ignore_errors=True)
         os.makedirs(os.path.join(out, "cwd"))
         cmd = [self.cli, "compile", "-b", FQBN, "--build-path", os.path.join(out, "build"), path]
         env = env or self.env
-        if os.path.exists(os.path.join(path, "steps.txt")):
+        if compiler:
+            cmd[2:2] = ["--build-property", "compiler.path=" + compiler]
+        elif os.path.exists(os.path.join(path, "steps.txt")):
             cmd[2:2] = ["--build-property", "compiler.path=" + self.sdcc_dir()]
             # PATH の SDCC でビルドした Core を使わない
             env = dict(env, ARDUINO_BUILD_CACHE_PATH=os.path.join(self.work, "cache", "sdcc"))
@@ -392,6 +395,40 @@ class Tester:
         for want in read_text(os.path.join(path, "expected.txt")).splitlines():
             if want not in output:
                 raise Failure("ビルドの出力に「%s」がありません\n%s" % (want, tail(output)))
+
+    def check_standard_library(self, sketch):
+        """標準ライブラリを、1 つのフォルダからだけリンクする。SDCC が探すフォルダには、ないものや、別の SDCC の
+        ものが入ることがある（リンクから起動した SDCC、Homebrew の SDCC と一緒にインストールされる SDCC）"""
+        def folders(build):
+            found = re.findall(r"^(.+)[/\\]z80\.lib\b", read_text(os.path.join(build, os.path.basename(sketch.path) + ".ino.map")), re.M)
+            return sorted({os.path.realpath(f) for f in found})
+
+        if len(folders(sketch.build)) != 1:
+            raise Failure("標準ライブラリのフォルダが 1 つではありません：%s" % folders(sketch.build))
+        if WINDOWS:
+            return      # sdcc.ps1 は、SDCC が探すフォルダを調べない
+        r = subprocess.run([self.cli, "compile", "-b", FQBN, "--show-properties=expanded", sketch.path],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=self.env)
+        path = re.search(r"^compiler\.path=(.*)$", r.stdout.decode("utf-8", "replace"), re.M).group(1)
+        out = os.path.join(sketch.out, "library")
+        programs = os.path.join(sketch.out, "library-sdcc")
+        shutil.rmtree(programs, ignore_errors=True)
+        os.mkdir(programs)
+        for name in ("sdcc", "sdar", "sdasz80", "makebin"):
+            command = shlex.quote(shutil.which(path + name))
+            with open(os.path.join(programs, name), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+                if name == "sdcc":      # 探すフォルダの最初に、ないフォルダを加える
+                    f.write('case "$*" in *--print-search-dirs*)\n\t%s "$@" | awk \'{ print } /^libdir:/ '
+                            '{ print "/nonexistent/lib/z80" }\'\n\texit ;;\nesac\n' % command)
+                f.write('exec %s "$@"\n' % command)
+            os.chmod(f.name, 0o755)
+        ok, output = self.compile(sketch.path, out, compiler=programs + "/")
+        warnings = [line for line in output.splitlines() if re.search(r"警告|\bwarning\b", line, re.I)]
+        if not ok or warnings:
+            raise Failure("探すフォルダの最初にないフォルダがあると、ビルドできません（%s）\n%s" % (out, tail(output)))
+        if folders(os.path.join(out, "build")) != folders(sketch.build):
+            raise Failure("別の標準ライブラリを使いました：%s" % folders(os.path.join(out, "build")))
 
     def check_export(self, sketch):
         """「コンパイル済みバイナリをエクスポート」。スケッチのフォルダに書き込むので、複製で確かめる"""
@@ -1165,6 +1202,7 @@ def all_items(t):
     items = [("ビルド/" + x.name, x, t.check_build) for x in s.values()]
     items += [("ビルドの失敗/" + os.path.basename(p), None, functools.partial(t.check_build_error, p))
              for p in sorted(glob.glob(os.path.join(ROOT, "tests", "compile-error", "*")))]
+    items.append(("標準ライブラリ", s["StdLib"], t.check_standard_library))
     items.append(("エクスポート", s["BDOS/examples/HelloWorld"], t.check_export))
     items.append(("スケッチ例", None, t.check_library_examples))
     items.append(("ROMフォルダ", None, t.check_rom_folder))

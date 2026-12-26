@@ -9,7 +9,7 @@ jobs:
       matrix:
         os: [windows-2025, macos-15, ubuntu-24.04]
         ids:
-          - none link-all rom-folder dot-d mame-cfg crt0-return termcpm bss init loop-once setup-twice writestr-twice stat readstr bdos-hl c_read c_write c_rawio s_bdosver
+          - none link-all rom-folder dot-d mame-cfg crt0-return termcpm bss init std-lib loop-once setup-twice writestr-twice stat readstr bdos-hl c_read c_write c_rawio s_bdosver
           - mkdisk max-size cc-error lib-arch elf warning no-link cpm-name menu-builtin menu-gdbstub
           - autoboot fullscreen gdb-mame line-off line-rank no-debug registers static wait-cpm restart
           - stop again close late-start extra-stop gdb-broken gdb-none mame-none rom-none

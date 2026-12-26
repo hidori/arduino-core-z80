@@ -39,6 +39,7 @@ M={
  'elf':("デバッグ用の ELF を作れない",[(T+'cdb2elf.py',"def main(argv):\n","def main(argv):\n    return 1\n")],{},B+["エクスポート"]+L+D),
  'warning':("ビルドで SDCC の警告が出る",[('z80/libraries/BDOS/src/bdos.h',"#ifndef","#warning test\n#ifndef")],{},B),
  'no-link':("リンクに失敗する",[(T+'sdcc.sh','\t"${bin}sdcc" "$@" --nostdlib -L "$lib" -l z80\n','\tfalse\n')],{},B+X+W[:1]),
+ 'std-lib':("SDCC が探すフォルダの最初だけを見る",[(T+'sdcc.sh','\t\tif [ -f "$dir/z80.lib" ]; then','\t\tif [ "$dir" != libdir: ]; then'),(T+'sdcc.sh','\t[ -n "$lib" ] ||','\t: ||')],{},["標準ライブラリ"]),
  'autoboot':("「書き込み」でプログラムを実行しない",[(T+'run-cpm.sh','"CPM\\\\nA:$name\\\\n"','"CPM\\\\n"')],{},W),
  'cpm-name':("CP/M のファイル名から _ を除かない",[(T+'run-cpm.sh',' | tr -d _','')],{},["書き込み/multi_file-1"]),
  'menu-builtin':("メニューの「MAME 内蔵デバッガ」が効かない",[('z80/boards.txt',"builtin.upload.mame_flags=-debug","builtin.upload.mame_flags=")],{},["書き込み/MAME内蔵デバッガ"]),
@@ -64,6 +65,7 @@ M={
 }
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'mutdefs2.py'),encoding='utf-8').read())
 W1={ # Windows では .ps1 を壊す
+ 'std-lib':[(T+'sdcc.ps1',"        Invoke-Tool 'sdcc' @($list.ToArray())","        $d = @(& (Tool 'sdcc') -mz80 --print-search-dirs | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'z80.lib') })[0]\n        $c = [IO.Path]::GetFullPath($rest[$rest.Length - 1]) + '.lib2'; New-Item -ItemType Directory -Force $c | Out-Null; Copy-Item (Join-Path $d 'z80.lib') $c\n        $list.Add('-L'); $list.Add($c)\n        Invoke-Tool 'sdcc' @($list.ToArray())")],
  'cc-error':[(T+'sdcc.ps1',"                & (Tool 'sdcc') @($list.ToArray())\n                $code = $LASTEXITCODE","                & (Tool 'sdcc') @($list.ToArray()) 2>$null | Out-Null\n                $code = 0")],
  'no-link':[(T+'sdcc.ps1',"        Invoke-Tool 'sdcc' @($list.ToArray())","        exit 1")],
  'autoboot':[(T+'run-cpm.ps1',"('CPM\\nA:' + $name + '\\n')","'CPM\\n'")],
@@ -112,6 +114,6 @@ if __name__=='__main__':
         for id,desc,miss in ex.map(run,ids):
             print(('OK  ' if not miss and not desc.startswith('BAD') else 'NG  ')+id,desc,'／失敗しなかった：'+' '.join(miss) if miss else '',flush=True)
             covered|=set(M[id][3])-set(miss); bad+=bool(miss) or desc.startswith('BAD')
-    everything=set(B+L+X+D+W+F+["エクスポート","スケッチ例","ROMフォルダ","ビルドの失敗/TooLarge","ビルドの失敗/UndefinedName"])
+    everything=set(B+L+X+D+W+F+["標準ライブラリ","エクスポート","スケッチ例","ROMフォルダ","ビルドの失敗/TooLarge","ビルドの失敗/UndefinedName"])
     print('壊して失敗を確かめた項目：%d / %d'%(len(covered&everything),len(everything)),'残り：',sorted(everything-covered)); print('%.0f 秒'%(time.time()-t0))
     sys.exit(1 if bad else 0)
