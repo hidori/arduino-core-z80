@@ -138,22 +138,29 @@ async function section(from, to) {
 const threads = () => section(/THREADS/i, /CALL STACK/i);
 const variables = () => section(/VARIABLES/i, /WATCH/i);
 
-// IDE が表示したエラー（項目ごとに確かめる）
-const errors = [], seen = new Set();
+// IDE が表示した、エラーと警告の知らせ（項目ごとに確かめる）
+const errors = [];
 let killedUpload = false;      // 「書き込み」の MAME を、このテストが終わらせた
+let stoppedStarting = false;   // デバッグの開始の途中で停止した
 
+/** 画面に出ている知らせを調べる。見つけた知らせの文を返す */
 async function readPopups() {
-  const found = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')]
-    .map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 300))).catch(() => []);
-  for (const popup of found) {
-    if (seen.has(popup)) continue;
-    seen.add(popup);
-    log('     表示：' + popup);
+  const found = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')].map(e => {
+    const icon = e.querySelector('.theia-notification-icon'), popup = e.innerText.replace(/\s+/g, ' ').slice(0, 300);
+    const seen = e.dataset.seen === popup;
+    e.dataset.seen = popup;
+    return { bad: /\b(error|warning)\b/.test(icon ? icon.className : ''), popup, seen };
+  })).catch(() => []);
+  for (const { bad, popup, seen } of found) {
+    if (seen) continue;
+    log(`     表示${bad ? '（エラーか警告）' : ''}：${popup}`);
     // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない
     const other = /downloads?\.arduino|AVR|built-?in|updates/i.test(popup)
-      || killedUpload && /^Upload error/.test(popup);
-    if (/unexpectedly|failed|error/i.test(popup) && !other) errors.push(popup);
+      || killedUpload && /^Upload error/.test(popup)
+      || stoppedStarting && /^Request \d+ cancelled on connection close/.test(popup);
+    if ((bad || /unexpectedly|failed|error/i.test(popup)) && !other) errors.push(popup);
   }
+  return found.map(({ popup }) => popup);
 }
 
 const resize = () => app.evaluate(({ BrowserWindow, screen }) => {
@@ -261,6 +268,7 @@ async function upload(name) {
     return /Average speed/.test(now) && now;
   }, 20000).catch(async e => { throw new Error(e.message + '\n' + (await output()).slice(-1500)); });
   checkOutput(all);
+  await until('書き込みの完了が表示される', async () => (await readPopups()).some(popup => /^Done uploading/.test(popup)), 20000);
   const shots = fs.readdirSync(path.join(snapshots, 'rc2014pro'));
   if (shots.length !== 1) throw new Error('MAME の画面が保存されていません：' + shots);
   cp.execFileSync(PYTHON, [path.join(ROOT, 'scripts', 'screencheck.py'), path.join(snapshots, 'rc2014pro', shots[0]), name,
@@ -546,6 +554,7 @@ async function startItems() {
     await steps();
   });
   await item('停止してすぐ開始することを 3 回繰り返す', async () => {
+    stoppedStarting = true;
     for (let i = 0; i < 3; i++) {
       await press('Stop');
       await clickStart();
@@ -559,6 +568,7 @@ async function startItems() {
       await sleep(3000);
       await clickStart();
       await sleep(ms);
+      stoppedStarting = true;
       await press('Stop');
       const result = await watch(15);
       if (result.now) {
@@ -573,6 +583,7 @@ async function startItems() {
       await sleep(3000);
       await clickStart();
       await sleep(ms);
+      stoppedStarting = true;
       await press('Stop');
       await clickStart();
       await startedOnce(20);

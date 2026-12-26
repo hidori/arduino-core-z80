@@ -15,6 +15,7 @@ V={
  'post-install':([(T+'post_install.sh','exec sh "$(dirname "$0")/fetch-tools.sh"','exit 0')], ['ボードマネージャーで']),
  'board':([('z80/boards.txt','cpm.name=Generic CP/M','cpm.name=Generic CPM')], ['multi_file-1 を開いて']),
  'ls':([(T+'sdcc.sh','tools=$(cd "$(dirname "$0")" && pwd)','tools=$(cd "$(dirname "$0")" && pwd); case "$*" in *arduino-language-server*) echo broken >&2; exit 1 ;; esac')], ['multi_file-1 を開いて']),
+ 'port':([('z80/boards.txt','cpm.upload.wait_for_upload_port=true\n','')], ['multi_file-1 を書き込む','StdLib を書き込む']),
  'warning':(M['warning'][1], ['multi_file-1 を検証','StdLib を検証','Debug を検証']),
  'output':(M['autoboot'][1]+M['static'][1]+[(P_,'recipe.objcopy.hex.pattern=','#recipe.objcopy.hex.pattern=')], ['multi_file-1 を書き込む','StdLib を書き込む','2 つ目のタブの','コンパイルしたファイル']),
  'line-off':(M['line-off'][1], BPS+START+['実行中に MAME を閉じる','止まっている間に MAME を閉じる','「書き込み」の MAME を開いた','デバッグ中に IDE を閉じる']),

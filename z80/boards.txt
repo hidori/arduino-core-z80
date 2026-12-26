@@ -26,6 +26,10 @@ cpm.upload.maximum_size=52864
 # upload.protocol を指定すると、ポートや書き込み装置を選ばなくても書き込みができる。
 cpm.upload.tool.default=mame
 cpm.upload.protocol=mame
+# ポートを選んでいないと、Arduino IDE 2.3.11 は、書き込みに成功しても「Could not detect the port after the upload」という
+# エラーを表示する。これを指定すると、Arduino CLI がポートの情報を IDE に返し、エラーにならない（MAME が終わってから、
+# 書き込みの完了までに 5 秒かかる）。
+cpm.upload.wait_for_upload_port=true
 
 cpm.menu.mamedebug.none=なし
 cpm.menu.mamedebug.none.upload.mame_flags=
