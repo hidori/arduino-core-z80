@@ -22,8 +22,9 @@ SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされる 
   - 書き込めないフォルダで実行しても、エラーを表示しないこと（全ユーザー用にインストールした Windows の
     IDE と同じ条件）。書き込めるフォルダで実行しても（upgrade）、余計なファイルを作らないこと
   - インストールした後の Core のフォルダに、何も書き込まないこと
-  - 「書き込み」で MAME が起動し、CP/M の画面にプログラムの出力だけが出て、CP/M に戻ること
-  - 「デバッグを開始」からの操作（scripts/test-cpm.py と同じ。ブレークポイント、ステップ、変数、
+  - 「書き込み」で MAME が起動し、CP/M の画面にプログラムの出力だけが出て、CP/M に戻ること。MAME などの
+    エラーが表示されないこと
+  - 「デバッグを開始」からの操作（scripts/test-cpm.py と同じ。ブレークポイント、ステップ、変数、コールスタック、
     一時停止、再起動、停止）ができること
   - README.md の「設定」の platform.local.txt と環境変数が、書いてあるとおりに効くこと（install だけ）
 
@@ -56,6 +57,10 @@ INDEX = "package_z80core_index.json"
 OLD_VERSION = "0.0.0"
 SERVER_PORT = 8765
 WINDOWS = os.name == "nt"
+# 「書き込み」で表示されるもの：コマンド、CP/M のファイル名、終わるときの速度。最後の 1 つは、GitHub Actions の
+# Windows など、画面の明るさの調整ができないグラフィックスで、MAME が表示するもの
+UPLOAD_OUTPUT = (r'run-cpm\.(sh|bat)" "--mame=|A:\w+\.COM$|^Average speed: '
+                 r"|device does not support full screen gamma correction\.$")
 
 
 def load(name, file):
@@ -213,9 +218,9 @@ class Tester:
         """MAME を動かすときの環境変数。--window がなければ、画面と音を使わずに動かす"""
         return self.env if self.window else self.wrapped_mame(name, *flags)
 
-    def wrapped_mame(self, name, *flags):
+    def wrapped_mame(self, name, *flags, slow=0):
         """一緒にインストールされた MAME を、引数を記録し、画面と音を使わずに動かす"""
-        return test_cpm.quiet_mame(self.deps_bin("mame"), os.path.join(self.work, "mame", name), self.env, flags=flags)
+        return test_cpm.quiet_mame(self.deps_bin("mame"), os.path.join(self.work, "mame", name), self.env, slow, flags)
 
     def run(self, args, name, timeout=1200, env=None, fail=False):
         """arduino-cli を実行し、出力を返す。出力は artifacts/<name>.log にも残す。
@@ -281,6 +286,9 @@ class Tester:
             name, timeout=180, env=env or self.mame_env(name))
         if self.tools not in output.replace("/", os.sep):
             raise Failure("一緒にインストールされた MAME を使っていません")
+        noise = [l for l in output.splitlines() if l.strip() and not re.search(UPLOAD_OUTPUT, l)]
+        if noise:
+            raise Failure("余計な出力があります\n" + test_cpm.tail("\n".join(noise)))
         shots = [os.path.join(d, f) for d, _, files in os.walk(snap) for f in files]
         if len(shots) != 1:
             raise Failure("MAME の画面が保存されていません\n" + output[-3000:])
@@ -299,6 +307,7 @@ class Tester:
         breakpoints = [(os.path.join(sketch, f), l) for f, l in
                        test_cpm.SCENARIO_BREAKPOINTS.get(scenario.__name__, [])]
         s = debugcheck.DebugSession(conf, self.cwd, self.mame_env(name), log, gdb_cwd=sketch)
+        s.slow_env = self.wrapped_mame(name + "-slow", slow=test_cpm.SLOW_START)
         try:
             error = s.start(breakpoints) or scenario(s, sketch)
         except debugcheck.DebugError as e:
@@ -378,6 +387,7 @@ class Tester:
         debug = os.path.join(sketches, "Debug")
         loop = os.path.join(sketches, "HelloWorld")
         stdlib = os.path.join(sketches, "StdLib")
+        step = os.path.join(sketches, "Step")
         user_main = os.path.join(sketches, "UserMain")
         expected = os.path.join(ROOT, "tests", "examples", "BDOS")
         if not os.path.isdir(sketches):
@@ -388,6 +398,7 @@ class Tester:
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Debug"), debug)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "HelloWorld"), loop)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "StdLib"), stdlib)
+            shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Step"), step)
             shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "UserMain"), user_main)
 
         hello_build, output = self.compile(hello, phase + "-example")
@@ -400,6 +411,7 @@ class Tester:
         debug_build, _ = self.compile(debug, phase)
         loop_build, _ = self.compile(loop, phase)
         stdlib_build, _ = self.compile(stdlib, phase)
+        step_build, _ = self.compile(step, phase)
         self.attempt(self.upload, stdlib, stdlib_build,
                      os.path.join(ROOT, "tests", "cpm", "StdLib", "expected.txt"), phase)
         self.attempt(self.debug, "ブレークポイントなし", hello, hello_build,
@@ -409,6 +421,10 @@ class Tester:
                      test_cpm.scenario_tab, phase)
         self.attempt(self.debug, "ステップ・変数・続行・再起動・停止", debug, debug_build,
                      test_cpm.scenario_operations, phase)
+        self.attempt(self.debug, "1 行ずつの実行と、変数・コールスタック", step, step_build,
+                     test_cpm.scenario_steps, phase)
+        self.attempt(self.debug, "ステップオーバー・ステップアウト", step, step_build,
+                     test_cpm.scenario_over_out, phase)
         self.attempt(self.debug, "一時停止・実行中のブレークポイント", loop, loop_build,
                      test_cpm.scenario_running, phase)
         self.attempt(self.debug, "「デバッグを開始」の連打・デバッグ中の開始", debug, debug_build,

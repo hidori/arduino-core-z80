@@ -200,11 +200,11 @@ elf)
 			echo "sdcc.sh: 警告: ROM の取得に失敗しました: ${rom_dir}（書き込みのときに、もう一度取得します）" >&2
 	fi
 	python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
-	if ! command -v "$python" >/dev/null 2>&1; then
+	if ! python=$(command -v "$python"); then
 		echo "sdcc.sh: 警告: Python 3 がないため、デバッグ用の ELF を作りません" >&2
 		exit 0
 	fi
-	"$python" "$(dirname "$0")/cdb2elf.py" "$@" ||
+	"$python" "$(dirname "$0")/cdb2elf.py" --python "$python" "$@" ||
 		echo "sdcc.sh: 警告: デバッグ用の ELF を作れませんでした" >&2
 	;;
 *)

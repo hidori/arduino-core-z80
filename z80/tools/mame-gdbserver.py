@@ -4,6 +4,10 @@ mame-gdbserver.sh（Linux・macOS）と mame-gdbserver.ps1（Windows）から呼
 
 使い方：
   mame-gdbserver.py --parent=<PID> <ポート> <.COM ファイル> <run-cpm を実行するコマンド...>
+  mame-gdbserver.py --relay <ポート>
+
+2 つ目は、コマンドラインでデバッグするとき（.gdb の mame コマンド）に GDB が起動する。<ポート> で
+待っている MAME の gdbstub と、標準入出力でつながった GDB の間で中継する（Relay）。
 
 Arduino IDE は、「デバッグを開始」を押すたびに新しいデバッグを始める。前のデバッグの起動中や
 デバッグ中でも止めず、続けて押すと、いくつものデバッグに同じポートを渡す。そのまま MAME を
@@ -21,6 +25,7 @@ GDB と MAME は直接つながず、このスクリプトが間に入って中�
 - <ポート> で待ち受けてから、起動の印（mame-gdbserver: started）を出す。GDB の接続を 1 つ
   受け付けたら、待ち受けをやめる。同じポートを渡されたデバッグは、空くまで待ってから印を出すので、
   GDB は必ず自分のデバッグにつながる。
+- GDB が、次に実行する命令を取り違えるのを補う（Relay）。
 - MAME が接続を待ち始めるのを待って、つなぐ。それまで GDB は最初の応答を待つ
   （.gdb の set remotetimeout）。
 
@@ -31,6 +36,7 @@ IDE が終了したときは、MAME を終了させる。MAME が先に終わっ
 
 import hashlib
 import os
+import queue
 import random
 import re
 import select
@@ -46,6 +52,8 @@ GDB_TIMEOUT = 120.0      # GDB の接続を待つ秒数
 SAME_TIME = 2.0          # 同じプログラムのデバッグが、これだけ続いていれば、デバッグ中とみなす（秒）
 WAIT_TIME = 0.5          # ほかのデバッグが交代を待っていれば、これだけ待ってからあきらめる（秒）
 QUIET_TIME = 0.5         # GDB がこれだけ何も要求しなければ、IDE の操作が済んだとみなす（秒）
+CONNECT_TIMEOUT = 60.0   # コマンドラインでデバッグするとき、MAME が接続を待ち始めるのを待つ秒数
+NOTICE_TIME = 3.0        # そのとき、待っていることを知らせるまでの秒数
 EXIT_TIME = 1.0          # GDB が切断した後、MAME が自分で終わるのを待つ秒数
 TICK = 0.05              # 状態を調べる間隔（秒）
 
@@ -390,38 +398,48 @@ def connect(port, connected, running):
             time.sleep(TICK)
 
 
-class Link:
-    """GDB との接続。GDB と MAME の間でデータを渡すか、MAME の代わりに GDB に答える。
+PACKET = re.compile(rb"\$([^#]*)#[0-9a-fA-F]{2}")
 
-    MAME の代わりに答えるときは、正常終了したプログラムに見せる。cortex-debug は、プログラムが
-    正常終了すると、エラーを出さずにデバッグを終える。接続を切ったり、このスクリプトが先に終わったり
-    すると、終わったデバッグが IDE の一覧に残り、「デバッグを停止」でも消せなくなる（IDE 2.3.11）。"""
 
-    # GDB に渡すレジスタ定義（.gdb が MAME に使うものと同じ）
-    DEFINITION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mame-z80.xml")
-    # その定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
-    # PC までの 12 個にする（途中で MAME の代わりに答えるとき、GDB は長さが違うとエラーにする）
-    REGISTERS = b"0000" * 11 + b"00d0"
-    # .gdb の z80core-watch-end が送る要求。終わることを知らせる接続のポートを答える
-    WATCH = b"qz80core.end"
+def packet(body):
+    return b"$%s#%02x" % (body, sum(body) & 0xFF)
 
-    def __init__(self, gdb, mame=None):
-        """mame は MAME との接続。None なら、始めてすぐ終わるプログラムに見せる"""
+
+class Relay:
+    """GDB と MAME の gdbstub の間でデータを渡す。
+
+    GDB は、1 命令だけ実行するとき、今の命令を読んで、次に実行する命令にブレークポイントを置き、続行（c）を
+    要求する。次の命令では、続行の代わりに、別の方法で実行する：
+
+    - djnz（ループやシフトに使われる）。GDB 18.1 は、飛ぶときと飛ばないときを取り違え（gdb/z80-tdep.c の
+      z80_software_single_step）、実行しない命令にブレークポイントを置く。そのままでは、ステップ実行が、
+      ループの終わりまで進んだり、止まらなくなったりする。1 命令の実行（s）を MAME に要求する。
+    - 関数の最後の、ソースのない関数（標準ライブラリの掛け算など）への jp。SDCC は、return a * b; などの、
+      call の後に ret が続くところを jp にする。そのままでは、ステップ実行が、ソースのない所で止まる。
+      その関数が、呼び出し元に戻るまで実行する。
+    - 関数へのポインタでの呼び出し。SDCC は、jp (hl) などだけの関数（___sdcc_call_hl など）を呼ぶ。GDB は、
+      ソースのないその関数から戻るまで実行するので、ステップインで、呼んだ関数の中に入れない。
+      ポインタの指す関数の先頭まで実行する。"""
+
+    DJNZ, JP, CALL = b"10", b"c3", b"cd"
+    POINTERS = {b"e9": 3, b"dde9": 8, b"fde9": 9}  # jp (hl)・jp (ix)・jp (iy) → g の答えでの、レジスタの順番
+    SP = 10
+    # .gdb が接続の直後に送る要求。cdb2elf.py が調べた、ソースのない関数への jp のアドレスと、ソースのある範囲
+    TAILS, SOURCES = b"qz80core.tails:", b"qz80core.sources:"
+
+    def __init__(self, gdb, mame):
         self.gdb, self.mame = gdb, mame
         self.closed = False          # GDB が切断したか、プログラムの終了を求めた
-        self.boot = True             # CP/M の起動待ち（.gdb の最初の続行）が終わっていない
-        self.launched = False        # その後、IDE がプログラムの実行を始めた
-        self.asked = time.monotonic()    # GDB が最後に要求した時刻
         self.request = None          # GDB が答えを待っている要求
-        self.received = b""
+        self.received = b""          # GDB から届いて、まだ渡していないもの
+        self.reply = b""             # MAME から届いて、まだ渡していないもの
+        self.insn = None             # GDB が、1 命令だけ実行するために読んだ命令：(アドレス, 内容)
+        self.points = set()          # GDB が置いているブレークポイント
+        self.before = set()          # そのうち、insn を読む前に置いたもの
+        self.tails = set()           # ソースのない関数への jp のアドレス
+        self.sources = []            # ソースのある範囲：(先頭, 末尾の次)
+        self.work = None             # 続行の代わりに、MAME に順に要求しているもの（_run_call）
         self.lock = threading.Lock()
-        with open(self.DEFINITION, "rb") as f:
-            self.definition = f.read()
-        self.notice = socket.socket()    # 終わることを GDB に知らせる接続（.gdb の z80core-watch-end）
-        self.notice.bind(("127.0.0.1", 0))
-        self.notice.listen(1)
-        self.notice.setblocking(False)
-        self.noticed = None
         for s in (gdb, mame):
             if s:
                 s.settimeout(None)
@@ -435,13 +453,198 @@ class Link:
         """プログラムを動かす要求か"""
         return bool(request) and (request[:1] in (b"c", b"C", b"s", b"S") or request.startswith(b"vCont;"))
 
+    def _asked(self, request):
+        """GDB の要求が届いた"""
+        point = re.match(rb"([Zz])0,([0-9a-f]+),", request)
+        if point:
+            (self.points.add if point.group(1) == b"Z" else self.points.discard)(int(point.group(2), 16))
+        # 命令を読んだ後、ブレークポイントを置いて続行するまでの間に送る要求でなければ
+        if not re.match(rb"Z0,|H|m[0-9a-f]+,1$|c$", request):
+            self.insn = None
+
+    def _replied(self, data):
+        """MAME の答えが届いた"""
+        read = re.fullmatch(rb"m([0-9a-f]+),8", self.request or b"")  # z80_software_single_step は 8 バイト読む
+        if read:
+            self.insn, self.before = (int(read.group(1), 16), data), set(self.points)
+
+    def _to_mame(self, request):
+        """GDB の要求の代わりに、MAME に送る要求"""
+        if request == b"c" and self.insn:
+            addr, code = self.insn
+            if code.startswith(self.DJNZ):
+                return b"s"
+            if code.startswith(self.CALL) or code.startswith(self.JP) and addr in self.tails:
+                target = self._word(code[2:])
+                if target not in self.before:        # 利用者がブレークポイントを置いていれば、そこで止まる
+                    self.work = self._run_call(target, addr in self.tails)
+                    return next(self.work)
+        return request
+
+    @staticmethod
+    def _word(data, index=0):
+        """data の index 番目の 2 バイト"""
+        return int(data[index * 4 + 2:index * 4 + 4] + data[index * 4:index * 4 + 2], 16)
+
+    def _run_call(self, target, tail):
+        """target への call か、呼び出し元に戻るときの jp（tail）を実行する。
+
+        MAME に送る要求を順に返し、答えを受け取る。最後に、GDB に渡す答え（止まった理由）を返す"""
+        code = yield b"m%x,2" % target
+        pointer = next((i for jump, i in self.POINTERS.items() if code.startswith(jump)), None)
+        if pointer is None and not tail:
+            return (yield b"c")
+        registers = yield b"g"
+        goal = None if pointer is None else self._word(registers, pointer)
+        if tail and not any(start <= (goal or 0) < end for start, end in self.sources):
+            goal = self._word((yield b"m%x,2" % self._word(registers, self.SP)))     # 呼び出し元
+        yield b"z0,%x,8" % target                    # GDB が 1 命令だけ実行するために置いたもの
+        if goal not in self.points:
+            yield b"Z0,%x,8" % goal
+        stop = yield b"c"
+        if goal not in self.points:
+            yield b"z0,%x,8" % goal
+        yield b"Z0,%x,8" % target                    # GDB が、この後で消す
+        return stop
+
+    def _mine(self, request):
+        """MAME に渡さずに答える要求か"""
+        return request.startswith((self.TAILS, self.SOURCES))
+
+    def _read_gdb(self):
+        try:
+            while not self.closed:
+                data = self.gdb.recv(65536)
+                if not data:
+                    break
+                with self.lock:
+                    self.received += data
+                    data = b""           # MAME に渡すもの
+                    while True:
+                        m = PACKET.search(self.received)
+                        if not m:
+                            break
+                        self.request = m.group(1)
+                        self._asked(self.request)
+                        data += self.received[:m.start()]
+                        self.received = self.received[m.end():]
+                        if self._mine(self.request):
+                            self._answer(self.request)
+                        else:
+                            data += packet(self._to_mame(self.request))
+                            if self.work:            # GDB には、最後の答えだけを渡す
+                                self.gdb.sendall(b"+")
+                    rest = self.received.find(b"$")      # 途中まで届いた要求は、残りを待つ
+                    if rest < 0:
+                        rest = len(self.received)
+                    data += self.received[:rest]
+                    self.received = self.received[rest:]
+                    if self.mame:
+                        try:
+                            self.mame.sendall(data)
+                        except OSError:
+                            pass         # MAME が終わった
+        except OSError:
+            pass
+        self.closed = True
+
+    def _read_mame(self, mame):
+        try:
+            while True:
+                data = mame.recv(65536)
+                if not data:
+                    break
+                with self.lock:
+                    self.reply += data
+                    data = b""           # GDB に渡すもの
+                    while True:
+                        m = PACKET.search(self.reply)
+                        if not m:
+                            break
+                        reply, rest = m.group(1), self.reply[m.end():]
+                        if self.work:
+                            try:
+                                mame.sendall(b"+" + packet(self.work.send(reply)))
+                            except StopIteration as last:
+                                self.work = None
+                                data += packet(last.value)
+                        else:
+                            data += self.reply[:m.end()]
+                        self.reply = rest
+                        if not self.work:
+                            self._replied(reply)
+                            self.request = None
+                    if not self.work and b"$" not in self.reply:
+                        data += self.reply
+                        self.reply = b""
+                    if data:
+                        self.gdb.sendall(data)
+        except OSError:
+            pass
+        self._mame_ended()
+
+    def _mame_ended(self):
+        """MAME が切断した"""
+        self.closed = True
+
+    def _reply(self, request):
+        """MAME の代わりに出す答え"""
+        if request.startswith(self.TAILS):
+            self.tails.update(int(addr, 16) for addr in request[len(self.TAILS):].split(b","))
+            return b"OK"
+        if request.startswith(self.SOURCES):
+            self.sources += [tuple(int(addr, 16) for addr in part.split(b"-"))
+                             for part in request[len(self.SOURCES):].split(b",")]
+            return b"OK"
+        return b""
+
+    def _answer(self, request):
+        self.request = None
+        if request.startswith(b"k"):
+            self.closed = True
+            return
+        try:
+            self.gdb.sendall(b"+" + packet(self._reply(request)))
+        except OSError:
+            self.closed = True       # GDB が切断した
+
+
+class Link(Relay):
+    """「デバッグを開始」の GDB との接続。GDB と MAME の間でデータを渡すか、MAME の代わりに GDB に答える。
+
+    MAME の代わりに答えるときは、正常終了したプログラムに見せる。cortex-debug は、プログラムが
+    正常終了すると、エラーを出さずにデバッグを終える。接続を切ったり、このスクリプトが先に終わったり
+    すると、終わったデバッグが IDE の一覧に残り、「デバッグを停止」でも消せなくなる（IDE 2.3.11）。"""
+
+    # GDB に渡すレジスタ定義（.gdb が MAME に使うものと同じ）
+    DEFINITION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mame-z80.xml")
+    # その定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
+    # PC までの 12 個にする（途中で MAME の代わりに答えるとき、GDB は長さが違うとエラーにする）
+    REGISTERS = b"0000" * 11 + b"00d0"
+    # .gdb の z80core-connected が送る要求。終わることを知らせる接続のポートを答える
+    WATCH = b"qz80core.end"
+
+    def __init__(self, gdb, mame=None):
+        """mame は MAME との接続。None なら、始めてすぐ終わるプログラムに見せる"""
+        self.boot = True             # CP/M の起動待ち（.gdb の最初の続行）が終わっていない
+        self.launched = False        # その後、IDE がプログラムの実行を始めた
+        self.asked = time.monotonic()    # GDB が最後に要求した時刻
+        with open(self.DEFINITION, "rb") as f:
+            self.definition = f.read()
+        self.notice = socket.socket()    # 終わることを GDB に知らせる接続（.gdb の z80core-connected）
+        self.notice.bind(("127.0.0.1", 0))
+        self.notice.listen(1)
+        self.notice.setblocking(False)
+        self.noticed = None
+        super().__init__(gdb, mame)
+
     def finish(self):
         """MAME が終わったので、代わりに答える。
 
         起動の途中とプログラムの実行中なら、ここでデバッグが終わる。止まっていれば、GDB は何かを要求するまで
         答えを受け取らないので、notify で続行させる。"""
         with self.lock:
-            self.mame = None
+            self.mame = self.work = None
             if self.request is not None:
                 self._answer(self.request)
 
@@ -456,67 +659,22 @@ class Link:
         except OSError:
             pass                     # Python が使えない GDB は、接続していない
 
-    def _read_gdb(self):
-        try:
-            while not self.closed:
-                data = self.gdb.recv(65536)
-                if not data:
-                    break
-                with self.lock:
-                    self.received += data
-                    data = b""           # MAME に渡すもの
-                    while True:
-                        m = re.search(rb"\$([^#]*)#[0-9a-fA-F]{2}", self.received)
-                        if not m:
-                            break
-                        self.request = m.group(1)
-                        self.asked = time.monotonic()
-                        if self._runs(self.request) and not self.boot:
-                            self.launched = True
-                        mine = not self.mame or self.request == self.WATCH
-                        data += self.received[:m.start() if mine else m.end()]
-                        self.received = self.received[m.end():]
-                        if mine:
-                            self._answer(self.request)
-                    rest = self.received.find(b"$")      # 途中まで届いた要求は、残りを待つ
-                    if rest < 0:
-                        rest = len(self.received)
-                    data += self.received[:rest]
-                    self.received = self.received[rest:]
-                    if self.mame:
-                        try:
-                            self.mame.sendall(data)
-                        except OSError:
-                            pass         # MAME が終わった。finish で答える
-        except OSError:
-            pass
-        self.closed = True
+    def _asked(self, request):
+        super()._asked(request)
+        self.asked = time.monotonic()
+        if self._runs(request) and not self.boot:
+            self.launched = True
 
-    def _read_mame(self, mame):
-        try:
-            while True:
-                data = mame.recv(65536)
-                if not data:
-                    break
-                with self.lock:
-                    if b"$" in data:
-                        if self._runs(self.request):
-                            self.boot = False
-                        self.request = None
-                    self.gdb.sendall(data)
-        except OSError:
-            pass
+    def _replied(self, data):
+        super()._replied(data)
+        if self._runs(self.request):
+            self.boot = False
 
-    def _answer(self, request):
-        self.request = None
-        if request.startswith(b"k"):
-            self.closed = True
-            return
-        reply = self._reply(request)
-        try:
-            self.gdb.sendall(b"+$%s#%02x" % (reply, sum(reply) & 0xFF))
-        except OSError:
-            self.closed = True       # GDB が切断した
+    def _mame_ended(self):
+        pass                         # main が finish で伝える
+
+    def _mine(self, request):
+        return not self.mame or request == self.WATCH or super()._mine(request)
 
     def _reply(self, request):
         command = request[:1]
@@ -543,13 +701,71 @@ class Link:
         if command in (b"!", b"D", b"G", b"H", b"M", b"P", b"T", b"X", b"Z", b"z") or \
                 request.startswith((b"qRcmd,", b"qSymbol:")):
             return b"OK"
-        return b""
+        return super()._reply(request)
+
+
+class Pipe:
+    """標準入出力でつながった GDB。ソケットと同じように使う"""
+
+    def __init__(self):
+        self.received = queue.Queue()
+        self.closed = False
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        """GDB が終わったことが、MAME を待っている間も分かるように、常に読む"""
+        data = b"-"
+        while data:
+            try:
+                data = os.read(0, 65536)
+            except OSError:
+                data = b""
+            self.received.put(data)
+        self.closed = True
+
+    def recv(self, _):
+        return self.received.get()
+
+    def sendall(self, data):
+        while data:
+            data = data[os.write(1, data):]
+
+    def settimeout(self, _):
+        pass
+
+    def setsockopt(self, *_):
+        pass
+
+
+def relay(port):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)     # 端末の Ctrl+C は、GDB だけが受け取る
+    gdb, connected, notified, start = Pipe(), [], [], time.monotonic()
+
+    def waiting():
+        waited = time.monotonic() - start
+        if not notified and waited > NOTICE_TIME:
+            notified.append(True)
+            sys.stderr.write("mame-gdbserver: ポート %d で、MAME が待ち始めるのを待っています\n" % port)
+            sys.stderr.flush()
+        return waited < CONNECT_TIMEOUT and not gdb.closed
+
+    connect(port, connected, waiting)
+    if not connected:
+        if not gdb.closed:
+            sys.stderr.write("mame-gdbserver: error: ポート %d で待っている MAME がありません\n" % port)
+        return 1
+    link = Relay(gdb, connected[0])
+    while not link.closed:
+        time.sleep(TICK)
+    return 0
 
 
 # ---------------------------------------------------------------------------
 
 
 def main(argv):
+    if argv[0] == "--relay":
+        return relay(int(argv[1]))
     parent = Parent(int(argv[0].split("=", 1)[1]))
     port, com, command = int(argv[1]), argv[2], argv[3:]
     stopped = threading.Event()

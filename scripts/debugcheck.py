@@ -31,7 +31,7 @@ import threading
 import time
 
 LINE_RE = re.compile(r"L:C\$([^$]+)\$(\d+)\$[^:]*:([0-9A-Fa-f]+)$")
-INSN_RE = re.compile(r"L:A\$[^:]*:([0-9A-Fa-f]+)$")
+INSN_RE = re.compile(r"L:A\$([^$]+)\$[^:]*:([0-9A-Fa-f]+)$")
 LABEL_RE = re.compile(r"L:(X?)(G\$[^$]+|F[^$]+\$[^$]+)\$0\$0:([0-9A-Fa-f]+)$")
 FUNC_RE = re.compile(r"F:(G\$[^$]+|F[^$]+\$[^$]+)\$")
 
@@ -60,7 +60,7 @@ def _read_debug_info(build):
                 continue
             m = INSN_RE.match(line)
             if m:
-                insns.append(int(m.group(1), 16))
+                insns.append((int(m.group(2), 16), m.group(1)))
                 continue
             m = LABEL_RE.match(line)
             if m:
@@ -77,12 +77,53 @@ def _read_debug_info(build):
                 if m:
                     funcs.add(m.group(1))
     starts = {k: v for k, v in starts.items() if k in funcs}
+    late = {}
+    for rst in glob.glob(os.path.join(build, "**", "*.rst"), recursive=True):
+        late.update(_late_calls(rst))
+    recs = [(f, line, late.get((f, line, addr), addr)) for f, line, addr in recs]
     return recs, starts, ends, insns
 
 
+def _late_calls(rst):
+    """掛け算などの、標準ライブラリの関数の呼び出し：{(ファイル, 行, 先頭): 末尾の次}
+
+    SDCC は、この呼び出しを次の行に数えるが、GDB には、引数を渡す命令と同じ行と表示させる（cdb2elf.py）。
+    アセンブラのリスト（.rst）では、引数を渡す中間コード（send・push）と、呼び出す中間コード（call）の間に、
+    次の行の印（C$ で始まるラベル）がある。"""
+    found = {}
+    sends = False             # 直前の中間コードが、引数を渡すもの
+    mark = None               # その後にある、次の行の印：(ファイル, 行)
+    call = begin = None       # 呼び出しの行と、先頭のアドレス
+    ended = None              # 次の命令のアドレスが、終わりになるもの
+    with open(rst, encoding="utf-8", errors="replace") as f:
+        for text in f:
+            code = text.partition(";ic:")[2]
+            label = re.search(r"\tC\$([^$\s]+)\$(\d+)\$\S+\t= \.", text)
+            insn = re.match(r" +([0-9A-F]{8}) [0-9A-F]{2}", text)
+            if code:
+                if begin is not None:
+                    ended = call + (begin,)
+                call = mark if re.search(r"(?:\t| = )call ", code) else None
+                sends = re.match(r"\d+: \t(?:send|push) ", code) is not None
+                mark = begin = None
+            elif label:
+                mark = (label.group(1), int(label.group(2))) if sends else None
+            elif insn:
+                addr = int(insn.group(1), 16)
+                if ended:
+                    found[ended] = addr
+                    ended = None
+                if call and begin is None:
+                    begin = addr
+    return found
+
+
+
+
 def _function_ranges(starts, ends, insns):
-    """関数 → (先頭, 最後の命令のアドレス)。最後の印（XG/XF）がない関数（__naked）は
-    次の関数の手前にある最後の命令まで"""
+    """関数 → (先頭, 最後の命令のアドレス)。最後の印（XG/XF）がない関数（__naked など）は
+    次の関数の手前にある、同じファイルの最後の命令まで"""
+    modules = dict(insns)
     ordered = sorted(starts.items(), key=lambda x: x[1])
     ranges = {}
     for i, (name, start) in enumerate(ordered):
@@ -90,7 +131,8 @@ def _function_ranges(starts, ends, insns):
             ranges[name] = (start, ends[name], True)
         else:
             limit = ordered[i + 1][1] if i + 1 < len(ordered) else 0x10000
-            ranges[name] = (start, max([a for a in insns if start <= a < limit] + [start]), False)
+            ranges[name] = (start, max([a for a, module in insns if start <= a < limit and
+                                         module == modules.get(start)] + [start]), False)
     return ranges
 
 
@@ -208,7 +250,10 @@ def check_lines(gdb, build):
         want = max(middle) if middle else (first if first in lines else last)
         commands.append("info line *0x%x" % addr)
         expects.append(("addr", fname, addr, want, sorted(lines)))
-    for name, fname, line, addr in sorted(set(valid)):
+    first_addr = {}   # for の行のように離れた 2 か所にある行は、GDB は前のほうを答える
+    for name, fname, line, addr in valid:
+        first_addr[fname, line] = min(addr, first_addr.get((fname, line), addr))
+    for (fname, line), addr in sorted(first_addr.items()):
         commands.append("info line %s:%d" % (fname, line))
         expects.append(("line", fname, line, addr))
     answers = _gdb_batch(gdb, elf, commands)
@@ -427,6 +472,17 @@ def free_port():
     return _free_ports(3)
 
 
+def _listening_on_ipv6(port):
+    """::1 の port が使われているか。IPv6 が使えない環境では、GDB も使わないので、使われているとみなす"""
+    for number in (0, port):
+        try:
+            with socket.socket(socket.AF_INET6) as s:
+                s.bind(("::1", number))
+        except OSError:
+            return True
+    return False
+
+
 class DebugSession:
     """cortex-debug と同じ形で、サーバーと GDB を動かす。
 
@@ -438,19 +494,22 @@ class DebugSession:
     停止は (理由, ファイル名, 行, アドレス) で表す。操作を GDB が受け付けなければ DebugError にする。
     """
 
-    def __init__(self, conf, cwd, env, log, server_path=None, search_dir=None, gdb_cwd=None):
-        """gdb_cwd：GDB のカレントフォルダ（IDE ではスケッチのフォルダ）。既定は cwd"""
+    def __init__(self, conf, cwd, env, log, server_path=None, search_dir=None, gdb_cwd=None, launcher=()):
+        """gdb_cwd：GDB のカレントフォルダ（IDE ではスケッチのフォルダ）。既定は cwd
+        launcher：サーバーを起動するコマンド。kill_ide で、IDE の代わりに終わらせる"""
         self.conf = dict(conf)
         if server_path:
             self.conf["serverpath"] = server_path
         if search_dir is not None:
             self.conf["searchDir"] = search_dir
         self.cwd, self.env = cwd, env
-        self.gdb_cwd = gdb_cwd or cwd
+        self.slow_env = env       # MAME の起動が遅いときの環境変数（test-cpm.py の scenario_again が使う）
+        self.gdb_cwd, self.launcher = gdb_cwd or cwd, list(launcher)
         self.logf = open(log, "ab")
         self.server = self.gdb = None
         self.pids = {}
         self.token = 0
+        self.stopped = ""         # GDB が最後に知らせた停止
         self.bps = {}
 
     def _log(self, text):
@@ -464,7 +523,7 @@ class DebugSession:
         port = port or _free_ports(3)
         server_cmd = [conf["serverpath"]] + server_arguments(conf, port, self.cwd)
         self._log("$ %r" % server_cmd)
-        self.server = subprocess.Popen(server_cmd, stdout=subprocess.PIPE,
+        self.server = subprocess.Popen(self.launcher + server_cmd, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, cwd=self.cwd, env=self.env)
         self.srv_out = _Reader(self.server.stdout)
         started = re.compile(conf.get("overrideGDBServerStartedRegex")
@@ -472,6 +531,8 @@ class DebugSession:
         if self.srv_out.wait(lambda l: started.search(l), SERVER_TIMEOUT) is None:
             return ("サーバーの起動の印が %d 秒以内に出ません（cortex-debug はここで打ち切る）"
                     % SERVER_TIMEOUT)
+        if not _listening_on_ipv6(port):
+            return "ポート %d を、IPv6（::1）で待っていません（localhost への接続が、Windows で 2 秒遅れる）" % port
         gdb_cmd = ([gdb_path_of(conf), "-q", "--interpreter=mi2"]
                    + list(conf.get("debuggerArgs") or []) + [conf["executable"]])
         self._log("$ %r" % gdb_cmd)
@@ -545,6 +606,7 @@ class DebugSession:
                 fname = None
             lno = re.search(r'line="(\d+)"', line)
             addr = re.search(r'addr="(0x[0-9a-fA-F]+)"', line)
+            self.stopped = line
             stop = (reason.group(1) if reason else "",
                     os.path.basename(fname.group(1)) if fname else None,
                     int(lno.group(1)) if lno else None,
@@ -616,7 +678,8 @@ class DebugSession:
     def variables(self, path):
         """IDE の「変数」の Global と、path のファイルの Static（{名前: 値} を 2 つ）。
         cortex-debug（symbols.ts）と同じく、GDB と同じ場所の objdump の出力から名前を調べる"""
-        objdump = os.path.join(self.conf["toolchainPath"], self.conf["toolchainPrefix"] + "-objdump" + (".exe" if os.name == "nt" else ""))
+        objdump = os.path.join(self.conf["toolchainPath"], self.conf["toolchainPrefix"] + "-objdump")
+        objdump += ".exe" if os.name == "nt" else ""
         # 環境変数は IDE と同じ（Windows の objdump は、LANG などの文字コードでパスを読む）
         out = subprocess.run([objdump, "--syms", "-C", "-h", "-w", self.conf["executable"]], env=self.env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
@@ -637,6 +700,18 @@ class DebugSession:
     def frames(self):
         r = self.mi("stack-list-frames --thread 1") or ""
         return [(os.path.basename(f), int(l)) for f, l in re.findall(r'file="([^"]*)",fullname="[^"]*",line="(\d+)"', r)]
+
+    def stack(self):
+        """IDE の「コールスタック」：[(関数, ファイル名, 行)]"""
+        r = self.do("stack-list-frames --thread 1")
+        return [(func, os.path.basename(f), int(l)) for func, f, l in
+                re.findall(r'func="([^"]*)",file="([^"]*)",fullname="[^"]*",line="(\d+)"', r)]
+
+    def all_locals(self):
+        """IDE の「変数」の Local：[(名前, 値)]。配列・構造体は中身も調べる"""
+        r = self.do("stack-list-variables --thread 1 --frame 0 --all-values")
+        return [(name, re.sub(r"\\(.)", r"\1", value)) for name, value in
+                re.findall(r'name="([^"]*)"(?:,arg="1")?,value="((?:[^"\\]|\\.)*)"', r)]
 
     def restart(self, running):
         """再起動・Reset device（gdb.ts の restartRequest）。実行中なら止めてから。"""
@@ -691,6 +766,16 @@ class DebugSession:
             raise DebugError("MAME が動いていません")
         for p in mames:
             os.kill(p, 9)
+
+    def kill_ide(self):
+        """サーバーを起動した launcher だけを、急に終わらせ、残りも終わることを確かめる"""
+        self.pids = _descendants(self.server.pid)
+        if not any(self.pids.values()):
+            return "IDE が終わる前に、MAME が動いていません"
+        self.server.kill()
+        self.server.wait()
+        left = self._wait_end(self.pids)
+        return "IDE が終わっても、MAME か、起動したスクリプトが終わりません（PID：%s）" % left if left else None
 
     def close(self):
         if self.gdb and self.gdb.poll() is None:

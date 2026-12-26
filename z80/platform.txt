@@ -16,12 +16,14 @@ compiler.wrapper="{runtime.platform.path}/tools/sdcc.sh"
 # 直接は起動できない（cmd が引用符を外してしまう）ため、call で起動する。
 compiler.wrapper.windows=cmd /d /c call "{runtime.platform.path}\tools\sdcc.bat"
 
-# --debug：デバッグ情報（.adb、リンク後の .cdb）を出す。実行形式（.com）は変わらない。
-# プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
+# --debug：デバッグ情報（.adb、リンク後の .cdb）を出す。
+# --i-code-in-asm --dump-i-code：中間コードを出す（.asm・.lst の中と、.dump*）。tools/cdb2elf.py が、ローカル変数の
+# 場所を求めるのに使う。どちらも、実行形式（.com）は変わらない。
+# この 3 つは、プリプロセスには付けない（SDCC が .adb をカレントディレクトリに作ろうとし、書き込めないとエラーを表示する）。
 # --disable-warning 283：「void setup() {」（引数の void がない書き方。IDE が作る新しいスケッチも同じ）への警告を出さない。
 # -Wl-u：リンカがアドレスを確定させたリスト（.rst）を出す。
 compiler.c.flags=-mz80 --std-sdcc11 --disable-warning 283
-compiler.c.debug_flags=--debug
+compiler.c.debug_flags=--debug --i-code-in-asm --dump-i-code
 compiler.c.extra_flags=
 compiler.ldflags=-mz80 --no-std-crt0 --debug -Wl-u
 compiler.defines=-DARDUINO={runtime.ide.version} -DARDUINO_{build.board} -DARDUINO_ARCH_{build.arch}
