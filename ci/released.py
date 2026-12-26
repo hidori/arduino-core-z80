@@ -6,7 +6,7 @@ s = importlib.util.spec_from_file_location("tp", os.path.join(R, "scripts", "tes
 tp = importlib.util.module_from_spec(s); s.loader.exec_module(tp)
 work, url = os.path.abspath(sys.argv[1]), sys.argv[2]
 os.makedirs(work, exist_ok=True)
-t = tp.Tester(work, url, True)
+t = tp.Tester(work, url, True); t.lock()
 t.run(["core", "update-index"], "update-index")
 out = t.run(["core", "install", "--run-post-install", tp.CORE], "install", timeout=1800)
 print(out[-1500:])
