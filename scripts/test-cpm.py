@@ -352,7 +352,7 @@ class Tester:
         if os.path.exists(os.path.join(path, "steps.txt")):
             cmd[2:2] = ["--build-property", "compiler.path=" + self.sdcc_dir()]
             # PATH の SDCC でビルドした Core を使わない
-            env = dict(env, ARDUINO_BUILD_CACHE_PATH=os.path.join(self.work, "sdcc", "cache"))
+            env = dict(env, ARDUINO_BUILD_CACHE_PATH=os.path.join(self.work, "cache", "sdcc"))
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                            cwd=os.path.join(out, "cwd"))
         output = r.stdout.decode("utf-8", "replace")
@@ -1213,6 +1213,9 @@ def install_core(work):
     os.makedirs(os.path.dirname(core), exist_ok=True)
     source = os.path.join(ROOT, "z80")
     if not WINDOWS:
+        # リポジトリのフォルダを移したり複製したりすると、前の場所の Core を指したままになる
+        if os.path.islink(core) and os.readlink(core) != source:
+            os.remove(core)
         if not os.path.islink(core):
             os.symlink(source, core)
         return
@@ -1261,10 +1264,12 @@ def main(argv):
     install_core(work)
     # Boards Manager でインストールした Core があると、Arduino CLI はそちらを使うため、
     # データフォルダ（Arduino15）もテスト専用にする。ビルドのキャッシュも、利用者のものを使わない
-    data = os.path.join(work, "data")
+    data, cache = os.path.join(work, "data"), os.path.join(work, "cache")
+    # 前のテストのキャッシュは使わない（Arduino CLI は、SDCC の版が変わっても、キャッシュを作り直さない）
+    shutil.rmtree(cache, ignore_errors=True)
     env = dict(os.environ, ARDUINO_DIRECTORIES_USER=os.path.join(work, "sketchbook"),
                ARDUINO_DIRECTORIES_DATA=data, ARDUINO_DIRECTORIES_DOWNLOADS=os.path.join(data, "staging"),
-               ARDUINO_BUILD_CACHE_PATH=os.path.join(work, "cache"))
+               ARDUINO_BUILD_CACHE_PATH=cache)
     try:
         t = Tester(work, env)
         items = all_items(t)

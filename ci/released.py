@@ -6,6 +6,7 @@ s = importlib.util.spec_from_file_location("tp", os.path.join(R, "scripts", "tes
 tp = importlib.util.module_from_spec(s); s.loader.exec_module(tp)
 work, url = os.path.abspath(sys.argv[1]), sys.argv[2]
 os.makedirs(work, exist_ok=True)
+tp.UPLOAD_OUTPUT = '.'      # 0.0.3 は、Linux で音のエラーを表示する（直したが、公開はしていない）。画面だけを確かめる
 t = tp.Tester(work, url, True); t.lock()
 t.run(["core", "update-index"], "update-index")
 out = t.run(["core", "install", "--run-post-install", tp.CORE], "install", timeout=1800)

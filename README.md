@@ -401,6 +401,14 @@ python scripts\test-cpm.py
 python scripts\test-cpm.py 実行/HelloWorld 操作
 ```
 
+### 自動テスト
+
+main に push すると、GitHub Actions（`.github/workflows/package.yml`）が、Windows・macOS・Linux で次のことを確かめる。
+
+- リポジトリの Core（上と同じテスト）と、「[リポジトリの Core を使う](#リポジトリの-core-を使う)」の手順
+- ボードマネージャでのインストール、ビルド、書き込み、デバッグ、Core の更新（`scripts/test-package.py`）
+- Arduino IDE の画面でのインストール、検証、書き込み、デバッグ（`scripts/test-ide.js`）
+
 ## 構成
 
 Arduino CLI の Platform Specification に従って Arduino Core を構成する。
