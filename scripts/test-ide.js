@@ -404,6 +404,7 @@ async function installItems(url) {
     await page.keyboard.press(COMMAND_KEY + '+Comma');
     await page.locator('#arduino-settings-dialog-container .theia-input.stretch.with-margin').fill(url, { timeout: 15000 });
     await page.locator('#arduino-settings-dialog-container .theia-button.main').click();
+    await until('インデックスが取得される', async () => fs.existsSync(path.join(data, path.basename(url))), 60000);
     await sleep(15000);
   });
   await required('ボードマネージャーでインストールする（ツールも取得する）', async () => {
