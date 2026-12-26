@@ -12,6 +12,8 @@ jobs:
           - none reg-swap set-romdir set-python set-debug set-env env-python env-mame
           - env-romdir env-first both-sha menu-debug no-dump brace overwrite
           - control late-memory label-place join-line pass-stop early-count jump-mark loop-entry user-level late-block unused-block block-end block-range
+          - control shared-place continue-line merged-value late-value static-old inverted-jump
+          - control removed-line djnz-line moved-code loop-end djnz-value mixed-lines
           - late-scope static-name cast-copy last-line self-copy merged area-length
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

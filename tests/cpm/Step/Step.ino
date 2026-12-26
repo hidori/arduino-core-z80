@@ -555,8 +555,190 @@ int16_t ahead(void)
     return i;
 }
 
+uint8_t buffer[8];
+volatile uint8_t ticks;
+
+#pragma save
+#pragma disable_warning 110
+/* 引数 len と hi が同じ場所にある。hi を書き換えた後は、len の値は残っていない */
+int16_t search(uint8_t key, const int16_t *data, uint8_t len)
+{
+    uint8_t lo = 0, hi = len, tries = 0;
+    int16_t found = -1;
+    while (lo < hi) {
+        uint8_t mid = (lo + hi) / 2;
+        int16_t v = data[mid];
+        tries++;
+        if (v == key) {
+            found = mid;
+            break;
+        }
+        if (v < key) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+        report(tries);
+    }
+    return found;
+}
+
+#pragma disable_warning 126
+/* djnz で繰り返す for の後の、続きを実行しない for */
+uint8_t skipped(int16_t n, uint8_t k)
+{
+    uint8_t i;
+    for (i = 4; i > 0; i--) {
+    }
+    for (k = 0; k < 2; k++) {
+        if (1) continue;
+        result = n;
+    }
+    return k;
+}
+#pragma restore
+
+/* if の中の計算が、if の前に移る */
+int16_t merge(uint16_t a, int16_t b)
+{
+    int8_t i = 0;
+    if (a < 3) {
+        b++;
+    } else {
+        b++;
+        do {
+            result = b;
+        } while (++i < 2);
+    }
+    b = b >> 1;
+    return b;
+}
+
+#pragma save
+#pragma disable_warning 126
+/* 真偽の計算の最後の命令が、次の文の命令とまとめられる */
+int8_t flip(void)
+{
+    uint16_t i = 0;
+    while (i < 4) {
+        result = i;
+        if (i <= i) break;
+        i++;
+    }
+    _Bool b = (int16_t)i > (int16_t)i;
+    uint8_t n = 3;
+    while (n--) {
+        b = (int16_t)n <= (int16_t)b;
+        if ((int16_t)b >= (int16_t)b || (uint16_t)b < (uint16_t)n) {
+            b = (uint8_t)b != (uint8_t)i;
+            wide_result = i;
+        } else if (i >= n) {
+            b = (int8_t)b != 0;
+        }
+    }
+    wide_result = b ^ n ^ i;
+    return b;
+}
+#pragma restore
+
+#pragma save
+#pragma disable_warning 85
+/* 続けて書いた足し算が、1 つの計算にまとめられる */
+int16_t sums(uint8_t a, int8_t b, int16_t c)
+{
+    int16_t x = 1;
+    ticks++;
+    if (c != 2) {
+        for (uint8_t k = 0; k < 1; k++) {
+            x += (int16_t)(9);
+            x += (int16_t)(3);
+        }
+    }
+    buffer[6] = (uint8_t)(6);
+    return (int16_t)x;
+}
+#pragma restore
+
+/* すぐに上書きする代入は、static 変数でも、メモリーに書かれない */
+uint8_t keep(uint8_t a, int8_t b, uint32_t c)
+{
+    static int16_t x = 1;
+    x += b + a;
+    x = 6;
+    if (c == 0) {
+        x = a + 3;
+    }
+    result = x;
+    return a;
+}
+
+#pragma save
+#pragma disable_warning 94
+/* 小数の足し算（関数の呼び出しになる）の次の文の、途中の計算がループの外に移る */
+int32_t grow(float r, uint8_t n)
+{
+    uint8_t d = 60;
+    uint8_t i, j = 0;
+    do {
+        for (i = 0; i < 2; i++) {
+            r = r + 0.5f;
+            point_t p = {1917, 19};
+            if (d >= 429446L) break;
+        }
+    } while (++j < n);
+    result = i;
+    return r;
+}
+#pragma restore
+
+/* スタックに置いた変数への代入の最後の命令が、次の文の命令とまとめられる */
+uint8_t mixer(uint16_t a, uint16_t b, int8_t c, int16_t d)
+{
+    wide_result = a ^ b ^ c ^ d;
+    return d;
+}
+
+int16_t mixed(int16_t a, uint32_t b)
+{
+    uint16_t i = 0;
+    b = (uint32_t)a >= 19 ? (uint32_t)a : b;
+    uint8_t n = (uint8_t)((uint8_t)b * 10u) ^ (uint8_t)((uint8_t)a ^ (uint8_t)8);
+    n = mixer(12, a, b, n) | (uint8_t)((uint8_t)b / 7);
+    mixer(n, 11, n, b);
+    wide_result = (int32_t)((int32_t)n & (int32_t)b) + (int32_t)(-6L & (int32_t)a);
+    int16_t f = (int16_t)((int16_t)b ^ a) ^ (int16_t)n;
+    while (i < 2) {
+        result = a;
+        i++;
+    }
+    return f;
+}
+
+/* 最後が、終わらないループの関数。ループの中の変数は、ループの最後のジャンプまで表示する */
+uint8_t poll(void)
+{
+    for (;;) {
+        uint8_t m = ++ticks;
+        if (m > 3) return m;
+        report(m);
+    }
+}
+
+/* 2 つの文の命令が混ざる。後の文では、前の文が終わってから、1 回だけ止まる */
+int16_t mix(uint16_t a, int16_t b)
+{
+    int16_t x = 1;
+    uint8_t i;
+    for (i = 0; i < 1; i++) {
+        buffer[2] = (uint8_t)(a ^ b);
+        x += (int16_t)(a >> 1);
+    }
+    return x + i;
+}
+
 void setup(void)
 {
+    static const int16_t sorted[] = {1, 3, 5, 7, 9, 11};
     item_t it = {0, 0, {0, 0}, ""};
     int32_t n = 0;
     report(arrays(5));
@@ -613,6 +795,19 @@ void setup(void)
     report(left(2, 5));
     report(left(1, 5));
     report(ahead());
+    report(search(9, sorted, 6));
+    report(search(1, sorted, 6));
+    report(skipped(3, 1));
+    report(merge(2, 9));
+    report(merge(5, 9));
+    report(flip());
+    report(sums(1, 2, 3));
+    report(keep(4, 2, 1));
+    report(keep(4, 2, 0));
+    report(grow(1, 2));
+    report(mixed(14, 19));
+    report(poll());
+    report(mix(3, 2));
     report(self(6));
     report(mark(64));
     p_termcpm();

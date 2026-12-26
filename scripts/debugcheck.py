@@ -21,6 +21,7 @@
 """
 
 import glob
+import itertools
 import json
 import os
 import queue
@@ -89,6 +90,8 @@ class _Code:
         self.label = m and m.group(1)
         self.targets = re.findall(r"goto (\w+)", text) + re.findall(r"; (\w+)", text if "jtab" in text else "")
         self.leaves = re.match(r"goto |jtab|ret\b|eproc ", self.text) is not None
+        if re.match(r"ret\b", self.text):
+            self.targets.append("_return")
 
 
 def _codes(path):
@@ -126,7 +129,7 @@ def _listing(path):
         for text in f:
             code = re.search(r";ic:(\d+): \s*(?:proc _(\w+) )?", text)
             insn = re.match(r" +([0-9A-F]{6,8}) ([0-9A-F]{2})[0-9A-Fr ]* +\[", text)
-            jump = re.search(r"\tj[pr]\t(?:\w+, )?(\d+)\$", text)
+            jump = re.search(r"\t(?:j[pr]|djnz)\t(\w+, )?(\d+)\$", text)
             memory = re.search(r"\tld\t(?:a, )?\(#?(_\w+)", text)
             place = re.search(r";(.+):\d+: ", text)
             if code:
@@ -140,8 +143,8 @@ def _listing(path):
                 name, keys, texts = None, [], {}    # 次の関数が始まる
             elif insn and name:
                 found.setdefault((source, name), ([], texts))[0].append(
-                    [int(insn.group(1), 16), int(insn.group(2), 16), keys, jump and int(jump.group(1)) - 100,
-                     memory and memory.group(1)])
+                    [int(insn.group(1), 16), int(insn.group(2), 16), keys, jump and int(jump.group(2)) - 100,
+                     memory and memory.group(1), bool(jump and jump.group(1))])
                 keys = []
     for rows, texts in found.values():
         _settle(rows, texts)
@@ -153,9 +156,10 @@ def _settle(rows, texts):
     """前の中間コードの命令が残っているのに書かれた中間コードの番号を、その命令の次の命令に移す
 
     - 条件付きのジャンプの命令。ジャンプするときも通るので、ジャンプしないときだけ実行する文の行にはならない。
+      if の中の命令が消えて、if の終わりへのジャンプだけになったとき、条件を逆にした 1 つのジャンプになることもある。
     - メモリーに置く変数を読み書きする命令。その変数の出てこない文の行にすると、代入が終わる前に、次の行で止まる。
-    rows は [位置, 最初のバイト, [番号], ジャンプ先のラベルの番号か None, 読み書きする変数の名前か None] のリスト、
-    texts は {番号: 中間コード}。"""
+    rows は [位置, 最初のバイト, [番号], ジャンプ先のラベルの番号か None, 読み書きする変数の名前か None, 条件付きのジャンプか]
+    のリスト、texts は {番号: 中間コード}。"""
     def goto(key):
         return [int(n) for n in re.findall(r"goto \w+\(\$(\d+)\)", texts[key])]
 
@@ -191,10 +195,40 @@ def _settle(rows, texts):
                     rows[t + 1][2] = later + rows[t + 1][2]
             if cut(key):
                 start = r
+    placed = [(r, key) for r, row in enumerate(rows) for key in row[2]]
+
+    def label(key):
+        m = re.match(r"\s*\w+\(\$(\d+)\) :", texts[key])
+        return m and int(m.group(1))
+
+    def arrive(number):
+        """ラベルの後に、最初に命令がある所"""
+        for _ in placed:
+            at = next((i for i, (_, key) in enumerate(placed) if label(key) == number), None)
+            if at is None:
+                return number
+            while at < len(placed) and label(placed[at][1]) is not None:
+                number, at = label(placed[at][1]), at + 1
+            if at == len(placed) or not texts[placed[at][1]].strip().startswith("goto "):
+                return number
+            number = goto(placed[at][1])[0]
+        return number
+    for i, (_, key) in enumerate(placed):
+        jump = next((j for j in range(i + 1, len(placed)) if cut(placed[j][1])), None)
+        if re.match(r"\s*if ", texts[key]) and jump is not None and texts[placed[jump][1]].strip().startswith("goto "):
+            others = [label(k) for _, k in itertools.takewhile(lambda x: label(x[1]) is not None, placed[jump + 1:])]
+            r = placed[jump][0]
+            if goto(key)[0] in others and rows[r][5] and arrive(rows[r][3]) == arrive(goto(placed[jump][1])[0]):
+                late = [k for q, k in placed[i + 1:] if q <= r]
+                for row in rows[:r + 1]:
+                    row[2] = [k for k in row[2] if k not in late]
+                rows[r + 1][2] = late + rows[r + 1][2]
+                placed = [(q, k) for q, row in enumerate(rows) for k in row[2]]
 
 
 def _expected_lines(raw, insns, texts):
     """関数 1 つの、{関数の先頭からの位置: 表示してよい行の集合}、ブレークポイントを置けるはずの行の集合、
+    止まる所がないはずの行の集合、
     {止まってはいけない位置: 行}（合流するラベルの前。止まると、ラベルに来たときにブレークポイントで止まらない）
 
     raw は最適化の前の中間コード、insns と texts は _listing の結果。"""
@@ -202,6 +236,7 @@ def _expected_lines(raw, insns, texts):
     codes = list(raw.values())
     final = {key: _Code(key, None, text) for key, text in texts.items()}
     entered = {target for code in codes + list(final.values()) for target in code.targets}
+    jumped = {target for code in final.values() if not code.text.startswith("ret") for target in code.targets}
 
     def branches(code):
         return code.label in entered or bool(code.targets) or code.leaves
@@ -222,9 +257,11 @@ def _expected_lines(raw, insns, texts):
             before = None        # 分岐の後には、前の文から続けては来ない
         if before is not None and text.startswith("goto "):
             return {raw[before].line}
-        # 合流するラベルの行は、前にある（通っていないこともある）文の行なので、その次の文の行だけが正しい
+        # 合流するラベルと、for・do の continue のラベルの行は、前にある（通っていないこともある）文の行なので、その次の
+        # 文の行だけが正しい
         after = next((j for j in range(i + 1, len(listed)) if listed[j] in placed
-                      and (not raw[listed[j]].label or raw[listed[j]].label in heads)), None)
+                      and (not raw[listed[j]].label or raw[listed[j]].label in heads
+                           and not re.match("_(?:for|do)continue_", raw[listed[j]].label))), None)
         if after is None:
             after = len(listed) - 1
         found = {raw[listed[after]].line} | ({raw[before].line} if before is not None else set())
@@ -235,8 +272,9 @@ def _expected_lines(raw, insns, texts):
             after = next((j for j in range(i + 1, len(listed)) if listed[j] in placed), after)
         for key, step in ((before, 1), (listed[after], -1)):
             d = order[key] + step if key is not None else -1
-            while 0 <= d < len(codes) and codes[d].key not in final and not branches(codes[d]):
-                found.add(codes[d].line)
+            while 0 <= d < len(codes) and codes[d].key not in placed and not branches(codes[d]):
+                if codes[d].key not in final:
+                    found.add(codes[d].line)
                 d += step
         return found
     placed = set()
@@ -265,7 +303,37 @@ def _expected_lines(raw, insns, texts):
             low = next((order[key] for key in reversed(listed[:position - 1]) if key in placed), 0)
             high = next((order[key] for key in listed[position - (last in placed):] if key in placed), len(codes) - 1)
             expected[addr] = {code.line for code in codes[min(low, high):max(low, high) + 1]}
-    return expected, {raw[key].line for key in placed if not raw[key].label}, passing
+    # 2 つの文の命令が混ざっている所：後の文では、前の文の命令が終わってから止まる。関数の先頭では、前の文の行を表示する
+    part = []
+    for addr, _, keys in insns:
+        if any(final[key].label in entered for key in keys):
+            part = []
+        if keys and keys[-1] in placed and not raw[keys[-1]].label:
+            line, place = raw[keys[-1]].line, order[keys[-1]]
+            for n, (early, other, _) in enumerate(part):
+                between = [l for _, l, where in part[n + 1:] if l != line and where < place]
+                if other == line and between:
+                    passing[early] = line
+                    if early == 0:
+                        expected[early] = {between[0]}
+            part.append((addr, line, place))
+        if any(branches(final[key]) and not final[key].label for key in keys):
+            part = []
+    lines, removed = set(), set()
+    for _, op, keys in insns:
+        for i, key in enumerate(keys):
+            # 命令が消えた文の後の goto も、ほかのジャンプとまとめられて消えると、次の命令には進まないので、止まる所がない
+            jumps = [k for k in keys if final[k].text.startswith("goto ")]
+            goto = next((k for k in keys[i:] if k in jumps), None)
+            here = {final[k].label for k in keys}
+            tail = {final[k].label for k in keys[keys.index(jumps[0]):i + 1]} if op in (0x18, 0xC3) and jumps else set()
+            if "_return" in tail and "_return" in entered and not tail & jumped:
+                continue             # 終わらないループの中の return が、ret 1 つになっている。その後の } には来ない
+            if key in placed and not raw[key].label:
+                follows = goto is None or op in (0x18, 0xC3, 0xC9) and goto == jumps[0] \
+                    or here & set(final[goto].targets)
+                (lines if follows else removed).add(raw[key].line)
+    return expected, lines, removed - lines, passing
 
 
 def _function_ranges(starts, ends, insns):
@@ -399,19 +467,21 @@ def check_lines(gdb, build):
                 continue
             checked.add(name)
             fname, start = func_file[name], starts[name]
-            expected, lines, through = _expected_lines(raws[func], listed, texts)
+            expected, lines, removed, through = _expected_lines(raws[func], listed, texts)
             for offset, wants in sorted(expected.items()):
                 commands.append("info line *0x%x" % (start + offset))
                 expects.append((fname, start + offset, wants))
             for offset, line in sorted(through.items()):
                 if any(row[:3] == (fname, line, start + offset) for row in table) \
                         and (fname, line, start + offset) not in passing:
-                    problems.append("0x%x：%s:%d で止まる。ほかから来たときに、この行のブレークポイントで止まらない"
+                    problems.append("0x%x：%s:%d で止まる。ここは、この行の文の始まりではない"
                                     % (start + offset, fname, line))
             rows = {line for f, line, addr, _ in table if f == fname and (f, line, addr) not in passing
                     and _function_at(addr, ranges) == name}
             for line in sorted(lines - rows):
                 problems.append("%s:%d（%s）にブレークポイントを置けない" % (fname, line, name))
+            for line in sorted(rows & removed):
+                problems.append("%s:%d（%s）は命令がないのに、ほかの文の所で止まる" % (fname, line, name))
             for line in sorted(rows - {code.line for code in raws[func].values()}):
                 problems.append("%s:%d は、関数 %s の行ではない" % (fname, line, name))
     for name in sorted(set(func_file) - checked):
