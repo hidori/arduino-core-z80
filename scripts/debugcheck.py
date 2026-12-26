@@ -117,7 +117,8 @@ def _codes(path):
 
 
 def _listing(path):
-    """アセンブラのリスト（.lst）の関数：{(ファイル, 関数): [(関数の先頭からの位置, 最初のバイト, [番号])]}
+    """アセンブラのリスト（.lst）の関数：
+    {(ファイル, 関数): ([(関数の先頭からの位置, 最初のバイト, [番号])], {番号: 中間コード})}
 
     番号は、その命令の直前にある中間コードのもの。"""
     found, texts, source, name, keys = {}, {}, None, None, []
@@ -144,7 +145,8 @@ def _listing(path):
                 keys = []
     for rows, texts in found.values():
         _settle(rows, texts)
-    return {key: [(row[0] - rows[0][0], row[1], row[2]) for row in rows] for key, (rows, _) in found.items()}
+    return {key: ([(row[0] - rows[0][0], row[1], row[2]) for row in rows], texts)
+            for key, (rows, texts) in found.items()}
 
 
 def _settle(rows, texts):
@@ -191,29 +193,58 @@ def _settle(rows, texts):
                 start = r
 
 
-def _expected_lines(raw, insns):
-    """関数 1 つの、{関数の先頭からの位置: 表示してよい行の集合} と、ブレークポイントを置けるはずの行の集合
+def _expected_lines(raw, insns, texts):
+    """関数 1 つの、{関数の先頭からの位置: 表示してよい行の集合}、ブレークポイントを置けるはずの行の集合、
+    {止まってはいけない位置: 行}（合流するラベルの前。止まると、ラベルに来たときにブレークポイントで止まらない）
 
-    raw は最適化の前の中間コード、insns は _listing の結果。"""
+    raw は最適化の前の中間コード、insns と texts は _listing の結果。"""
     order = {key: i for i, key in enumerate(raw)}
     codes = list(raw.values())
-    entered = {target for code in codes for target in code.targets}
+    final = {key: _Code(key, None, text) for key, text in texts.items()}
+    entered = {target for code in codes + list(final.values()) for target in code.targets}
 
     def branches(code):
         return code.label in entered or bool(code.targets) or code.leaves
     listed = [key for _, _, keys in insns for key in keys]
+    labels = {final[key].label: i for i, key in enumerate(listed) if final[key].label}
+    heads = {t for i, key in enumerate(listed) for t in final[key].targets if labels.get(t, i) < i}  # ループの先頭
     control = [(i, order[key]) for i, key in enumerate(listed) if key in raw and branches(raw[key])]
 
     def between(i):
         """i 番目の中間コードの前後の、分岐かラベル（raw での番号）"""
         return (next((d for j, d in reversed(control) if j < i), -1),
                 next((d for j, d in control if j > i), len(codes)))
+    def near(i, addr):
+        """i 番目の、移ったか加わった中間コードの所で実行している文の行"""
+        text = texts[listed[i]].strip()
+        before = next((key for key in reversed(listed[:i]) if key in placed or branches(final[key])), None)
+        if before is not None and branches(final[before]):
+            before = None        # 分岐の後には、前の文から続けては来ない
+        if before is not None and text.startswith("goto "):
+            return {raw[before].line}
+        # 合流するラベルの行は、前にある（通っていないこともある）文の行なので、その次の文の行だけが正しい
+        after = next((j for j in range(i + 1, len(listed)) if listed[j] in placed
+                      and (not raw[listed[j]].label or raw[listed[j]].label in heads)), None)
+        if after is None:
+            after = len(listed) - 1
+        found = {raw[listed[after]].line} | ({raw[before].line} if before is not None else set())
+        if before is None and any(final[key].label in entered for key in listed[i + 1:after]):
+            passing[addr] = raw[listed[after]].line
+        # 掛け算などは、番号の違う中間コードに変わっている。前後の間の、番号の消えた文の行でもよい
+        if " := " not in text:
+            after = next((j for j in range(i + 1, len(listed)) if listed[j] in placed), after)
+        for key, step in ((before, 1), (listed[after], -1)):
+            d = order[key] + step if key is not None else -1
+            while 0 <= d < len(codes) and codes[d].key not in final and not branches(codes[d]):
+                found.add(codes[d].line)
+                d += step
+        return found
     placed = set()
     for i, key in enumerate(listed):
         low, high = between(i)
         if key in raw and (branches(raw[key]) or low <= order[key] <= high):
             placed.add(key)
-    expected, position = {}, 0
+    expected, passing, position = {}, {}, 0
     for addr, op, keys in insns:
         position += len(keys)
         if not keys:
@@ -227,12 +258,14 @@ def _expected_lines(raw, insns):
             expected[addr] = {raw[jump if any(code.label in entered for code in after) else last].line}
         elif last in placed and not raw[last].leaves and not raw[last].label:
             expected[addr] = {raw[last].line}
+        elif last not in placed and not final[last].label:
+            expected[addr] = near(position - 1, addr)
         else:
-            # 移ったか、加わった中間コード、関数の終わり：前後の、その場所にある中間コードの間の文
+            # ラベル、関数の終わり：前後の、その場所にある中間コードの間の文
             low = next((order[key] for key in reversed(listed[:position - 1]) if key in placed), 0)
             high = next((order[key] for key in listed[position - (last in placed):] if key in placed), len(codes) - 1)
             expected[addr] = {code.line for code in codes[min(low, high):max(low, high) + 1]}
-    return expected, {raw[key].line for key in placed if not raw[key].label}
+    return expected, {raw[key].line for key in placed if not raw[key].label}, passing
 
 
 def _function_ranges(starts, ends, insns):
@@ -283,23 +316,26 @@ def _gdb_batch(gdb, elf, commands):
 
 
 def _line_table(gdb, elf):
-    """GDB の行表：[(ファイル名, 行, 先頭, 終わり)]（終わりは次の行か END のアドレス）"""
+    """GDB の行表と、止まらない行（IS-STMT が Y でない行）：
+    [(ファイル名, 行, 先頭, 終わり)]（終わりは次の行か END のアドレス）、{(ファイル名, 行, 先頭)}"""
     out = _gdb_output([gdb, "-batch", "-nx", "-ex", "maint expand-symtabs",
                        "-ex", "maint info line-table", elf])
-    rows, fname, prev = [], None, None
+    rows, passing, fname, prev = [], set(), None, None
     for line in out.splitlines():
         if line.startswith("symtab:"):
             fname = os.path.basename(line[len("symtab:"):].split(" ((struct symtab")[0].strip())
             prev = None
             continue
-        m = re.match(r"^\d+\s+(\S+)\s+0x([0-9a-fA-F]+)", line)
+        m = re.match(r"^\d+\s+(\S+)\s+0x([0-9a-fA-F]+)\s+\S+\s*(Y?)", line)
         if not m or fname is None:
             continue
         addr = int(m.group(2), 16)
         if prev is not None:
             rows.append((fname, prev[0], prev[1], addr))
         prev = None if m.group(1) == "END" else (int(m.group(1)), addr)
-    return rows
+        if prev and not m.group(3):
+            passing.add((fname,) + prev)
+    return rows, passing
 
 
 def check_lines(gdb, build):
@@ -307,7 +343,7 @@ def check_lines(gdb, build):
     elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
     recs, starts, ends, insns = _read_debug_info(build)
     # SDCC は、.cdb のファイル名の英数字と . 以外を _ に変えるため、GDB の行表のファイル名に戻す
-    table = _line_table(gdb, elf)
+    table, passing = _line_table(gdb, elf)
     names = {re.sub(r"[^A-Za-z0-9.]", "_", row[0]): row[0] for row in table}
     recs = [(names.get(f, f), line, addr) for f, line, addr in recs]
     ranges = _function_ranges(starts, ends, insns)
@@ -356,18 +392,24 @@ def check_lines(gdb, build):
     for path in glob.glob(os.path.join(build, "**", "*.lst"), recursive=True):
         dump = os.path.splitext(path)[0] + ".dumpraw1"
         raws = _codes(dump) if os.path.exists(dump) else {}
-        for (source, func), listed in _listing(path).items():
+        for (source, func), (listed, texts) in _listing(path).items():
             # ライブラリに同じ名前の関数があっても、使われないことがある（スケッチに main() があるときの Core の main() など）
             name = next((n for n, f in func_file.items() if f == source and n.endswith("$" + func)), None)
             if name is None or func not in raws:
                 continue
             checked.add(name)
             fname, start = func_file[name], starts[name]
-            expected, lines = _expected_lines(raws[func], listed)
+            expected, lines, through = _expected_lines(raws[func], listed, texts)
             for offset, wants in sorted(expected.items()):
                 commands.append("info line *0x%x" % (start + offset))
                 expects.append((fname, start + offset, wants))
-            rows = {line for f, line, addr, _ in table if f == fname and _function_at(addr, ranges) == name}
+            for offset, line in sorted(through.items()):
+                if any(row[:3] == (fname, line, start + offset) for row in table) \
+                        and (fname, line, start + offset) not in passing:
+                    problems.append("0x%x：%s:%d で止まる。ほかから来たときに、この行のブレークポイントで止まらない"
+                                    % (start + offset, fname, line))
+            rows = {line for f, line, addr, _ in table if f == fname and (f, line, addr) not in passing
+                    and _function_at(addr, ranges) == name}
             for line in sorted(lines - rows):
                 problems.append("%s:%d（%s）にブレークポイントを置けない" % (fname, line, name))
             for line in sorted(rows - {code.line for code in raws[func].values()}):

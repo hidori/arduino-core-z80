@@ -83,7 +83,7 @@ M['control']=("壊さない。この実行のすべての壊し方と同じ項�
 lock=threading.Lock()
 def run(id):
     desc,edits,env,want=M[id]; d=os.path.join(OUT,id); os.makedirs(d)
-    for f in ('Makefile','README.md','scripts','tests','z80'):
+    for f in ('Makefile','README.md','.env.example','scripts','tests','z80'):
         shutil.copytree(f'{R}/{f}',f'{d}/{f}',symlinks=True) if os.path.isdir(f'{R}/{f}') else shutil.copy(f'{R}/{f}',f'{d}/{f}')
     shutil.copytree(R+'/build/test-cpm/data',d+'/build/test-cpm/data',symlinks=True)
     os.path.exists(R+'/build/test-cpm/sdcc/deps') and shutil.copytree(R+'/build/test-cpm/sdcc',d+'/build/test-cpm/sdcc',symlinks=True)

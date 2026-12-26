@@ -1224,8 +1224,8 @@ def scenario_steps(s, sketch):
 
 
 def scenario_over_out(s, sketch):
-    """setup() の各行をステップオーバーし、次の行で止まること。その後、関数の中のブレークポイントから
-    ステップアウトし、呼び出した行に戻ること"""
+    """setup() の各行をステップオーバーし、次の行で止まること。その後、関数の最後の文のブレークポイントで、呼び出すたびに
+    （if の中と else の中のどちらを通っても）止まり、ステップアウトで、呼び出した行に戻ること"""
     ino = os.path.join(sketch, "Step.ino")
     source = read_text(ino).splitlines()
     lines = [i for i, l in enumerate(source, 1) if i > source.index("void setup(void)") and re.match(r"    \w", l)]
@@ -1248,11 +1248,14 @@ def scenario_over_out(s, sketch):
     for line in calls.values():
         s.add_breakpoint(ino, line)
     s.restart(running=False)
-    seen = set()
-    while seen != set(calls):
+    # setup() から呼び出す回数。それより後は、ほかの関数から呼ばれたときに止まらないように、ブレークポイントを消す
+    body = "\n".join(source[lines[0] - 1:])
+    times = {name: len(re.findall(r"\b%s\(" % name, body)) or 1 for name in calls}
+    times["blocks"] = 1      # if の中からは、return に来ないで戻る（SDCC が、return へのジャンプを ret に変える）
+    while times:
         stop = s.wait_stop(60)
         if not stop or stop[:2] != ("breakpoint-hit", "Step.ino") or stop[2] not in calls.values():
-            return "関数の最後の文で止まりません（止まった関数 %s）：%s" % (" ".join(sorted(seen)), stop)
+            return "関数の最後の文で止まりません（残りの回数 %s）：%s" % (times, stop)
         stack = s.stack()
         stop = s.step("exec-finish")
         if not stop or stop[:3] != ("function-finished",) + stack[1][1:]:
@@ -1261,8 +1264,11 @@ def scenario_over_out(s, sketch):
             return "ステップアウトで、GDB が求められない戻り値を表示しています：%s" % s.stopped
         if s.stack() != stack[1:]:
             return "ステップアウトの後のコールスタック：%s になるべきが %s" % (stack[1:], s.stack())
-        seen.add(stack[0][0])
-        s.delete_breakpoint(ino, calls[stack[0][0]])     # pass から呼ばれたときに、止まらないように
+        name = stack[0][0]
+        times[name] -= 1
+        if not times[name]:
+            del times[name]
+            s.delete_breakpoint(ino, calls[name])
         s.cont()
     return s.stop(True)
 

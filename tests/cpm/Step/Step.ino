@@ -517,6 +517,34 @@ uint8_t mark(uint8_t n)
     return m;
 }
 
+/* 条件が成り立たないとき、if の中の最初の for では止まらない */
+int16_t inside(uint8_t a, uint8_t n)
+{
+    int16_t t = 0;
+    uint8_t i;
+    if ((a & 3) == 0) {
+        for (i = 0; i < n; i++) {
+            t += a;
+        }
+    }
+    return t;
+}
+
+/* ループを抜けた後に、通らない else の中の行では止まらない */
+int16_t left(uint8_t a, uint8_t n)
+{
+    uint8_t i = 0;
+    if (a > 1) {
+        while (i < 3) {
+            result += a;
+            i++;
+        }
+    } else {
+        n = a;
+    }
+    return i + n;
+}
+
 void setup(void)
 {
     item_t it = {0, 0, {0, 0}, ""};
@@ -570,6 +598,10 @@ void setup(void)
     report(later(1));
     report(gone(5));
     report(masked(12));
+    report(inside(6, 2));
+    report(inside(4, 2));
+    report(left(2, 5));
+    report(left(1, 5));
     report(self(6));
     report(mark(64));
     p_termcpm();

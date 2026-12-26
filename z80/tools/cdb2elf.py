@@ -588,7 +588,7 @@ def build_location_list(locations, base):
 
 
 def build_line_program(sequences, path):
-    """sequences：[(終わりのアドレス, [(アドレス, 行)...])...]"""
+    """sequences：[(終わりのアドレス, [(アドレス, 行, そこで止まるか)...])...]"""
     line_base, line_range, opcode_base = -5, 14, 10
     std_lens = bytes([0, 1, 1, 1, 1, 0, 0, 0, 1])
     d, b = os.path.split(path)
@@ -597,15 +597,18 @@ def build_line_program(sequences, path):
     hdr = struct.pack("<BBbBB", 1, 1, line_base, line_range, opcode_base) + std_lens + inc + ftab
     prog = bytearray()
     for end, rows in sequences:
-        addr, line = rows[0][0], 1
+        addr, line, stops = rows[0][0], 1, True
         prog += b"\x00" + uleb(3) + b"\x02" + struct.pack("<H", addr)
-        for a, ln in rows:
+        for a, ln, stop in rows:
             if a != addr:
                 prog += b"\x02" + uleb(a - addr)
                 addr = a
             if ln != line:
                 prog += b"\x03" + sleb(ln - line)
                 line = ln
+            if stop != stops:
+                prog += b"\x06"             # DW_LNS_negate_stmt
+                stops = stop
             prog += b"\x01"
         if end > addr:
             prog += b"\x02" + uleb(end - addr)
@@ -1226,6 +1229,7 @@ class ICode:
         self.stores = m and m.group(1)         # メモリーに置く変数への代入
         self.memory = set(re.findall(r"\b(_\w+) \[k\d+ lr0:0 ", text))  # 名前が出てくる、メモリーに置く変数
         self.mentions = re.findall(r"\b_\w+_\d+_\d+\b", text)  # 名前が出てくる変数
+        self.assigns = " := " in text          # 計算のない代入
         self.updates = bool(m) and m.group(1) in re.findall(r"(\w+) \[k\d+ lr", text[m.end():])  # その変数の値を使う計算
         m = re.match(r"(\w+)\(\$(\d+)\) :", text)
         self.label = m and m.group(1)
@@ -1455,11 +1459,13 @@ class Function:
             elif code.targets:
                 end = next((j for j in range(i + 1, len(self.codes))
                             if self.codes[j].label or self.codes[j].targets), len(self.codes))
+                known = next((j for j in range(end, len(self.codes)) if self.codes[j].key in self.addresses), end)
+                rest = self.codes[end:known + 1]     # 命令のないラベルには、位置がないことがある
                 places = [[self.addresses[c.key] for c in codes if c.key in self.addresses]
-                          for codes in (self.codes[first:i + 1], self.codes[i + 1:end], self.codes[end:end + 1])]
+                          for codes in (self.codes[first:i + 1], self.codes[i + 1:end], rest)]
                 first = i + 1
                 wanted = {numbers.get(target) for target in code.targets}
-                if not code.falls or not all(places) or wanted & {numbers.get(t) for t in self.codes[end].targets}:
+                if not code.falls or not all(places) or wanted & {numbers.get(t) for c in rest for t in c.targets}:
                     continue
                 found = [offset for offset, number in self.jumps.items()
                          if number in wanted and min(places[0]) <= offset < places[2][0]]
@@ -1515,6 +1521,12 @@ class Function:
             before = next((d for j, d in reversed(control) if j < i), -1)
             after = next((d for j, d in control if j > i), len(self.raw))
             return not before <= order[i] <= after
+        labels = {code.label: i for i, code in enumerate(self.codes) if code.label}
+        loops = {target for i, code in enumerate(self.codes) for target in code.targets if labels.get(target, i) < i}
+
+        def joins(code):
+            """合流するラベル。行は、前にある（通っていないこともある）文のもの。ループの先頭のラベルの行は、ループの文のもの"""
+            return code.label and code.label not in loops
         kept = [order[i] is not None and (branches(code) or not moved(i)) for i, code in enumerate(self.codes)]
         final = {code.key for code in self.codes}
         out = []
@@ -1526,13 +1538,18 @@ class Function:
             if before is not None and (not kept[before] or branches(self.codes[before])):
                 before = None                # 分岐かラベルの直後
             after = next((j for j in range(i + 1, len(self.codes)) if kept[j]), None)
+            following = next((j for j in range(i + 1, len(self.codes)) if kept[j] and not joins(self.codes[j])), None)
+            near = [self.raw[order[j]] for j in (before, following) if j is not None]
+            if code.assigns or code.label:
+                after = following
             # 掛け算などは、関数の呼び出しに変わっている。前後の間にある、番号の消えた中間コードの文
-            near = [self.raw[order[j]] for j in (before, after) if j is not None]
             for j, step in ((before, 1), (after, -1)):
                 d = order[j] + step if j is not None else -1
                 while 0 <= d < len(self.raw) and not branches(self.raw[d]) and self.raw[d].key not in final:
                     near.append(self.raw[d])
                     d += step
+            if before is not None and code.jumps:
+                near = near[:1]              # 前の文の後の、ほかの所へのジャンプ
             line = code.line
             if code.calls and i and self.codes[i - 1].sends:
                 # SDCC は、この呼び出しに、次の中間コードの行を付ける（SDCCBBlock.c の addiCodeToeBBlock）
@@ -1541,42 +1558,54 @@ class Function:
         return out
 
     def lines(self, size):
-        """関数の中の行：[(位置, 行, その行を表示するか)]。表示しない行は、ブレークポイントを置くためのもの
+        """関数の中の行：[(位置, 行, その行を表示するか, そこで止まるか)]。表示しない行は、ブレークポイントを置くためのもの
 
         size は関数のバイト数。"""
         merged = self.merged_lines()
         shown, ranges = self.statements(), self.ranges()
-        rows, empty = {}, {}     # 位置 → 表示する行、命令のない行 → 位置
-        for code, (begin, end) in zip(shown, ranges):
+        if ranges[-1][0] is None:        # 関数の終わりの命令がない（ループの終わりの jr が最後）
+            last = max((i for i, (begin, _) in enumerate(ranges) if begin is not None), default=0)
+            ranges[last] = (ranges[last][0], size)
+        # ジャンプ先のラベルの前に加わった命令（ループを抜けた後の写しなど）は、ラベルの後の文の行にするが、そこでは止まらない。
+        # 止まると、GDB はその文のブレークポイントをそこに置くので、ラベルにジャンプしてきたときに止まらない
+        entered = {target for code in self.codes for target in code.targets}
+        places = {code.key: i for i, code in enumerate(self.codes)}
+        rows, empty, passing = {}, {}, set()     # 位置 → 表示する行、命令のない行 → 位置、止まらない位置
+        for i, (code, (begin, end)) in enumerate(zip(shown, ranges)):
+            through = any(self.codes[j].label in entered for j in range(i + 1, places.get(code.key, 0)))
             if begin is not None and begin < end:
                 rows[begin] = code.line
-            elif begin is not None and not code.label:
+                if through:
+                    passing.add(begin)
+            elif begin is not None and not code.label and not through:
                 empty.setdefault(code.line, begin)
         end = ranges[-1][0]
         if end is not None and end < size:
             rows[end] = self.last_line(shown, ranges)
+            passing.discard(end)
             if self.closing is not None and self.closing > end:
                 rows[self.closing] = self.codes[-1].line
         for offset, line, others in merged:
             if others:
                 rows[offset] = line
+                passing.discard(offset)
                 empty.update((n, offset) for n in others)
         first = self.codes[0].line
         rows.setdefault(0, first)
         empty.setdefault(first, 0)
-        seen = set(rows.values())
-        hidden = [(offset, line, False) for line, offset in empty.items() if line not in seen and offset < size]
+        seen = {line for offset, line in rows.items() if offset not in passing}
+        hidden = [(offset, line, False, True) for line, offset in empty.items() if line not in seen and offset < size]
         # 同じ位置に行が 2 つ以上あると、GDB は最後の行を表示するので、表示する行も、もう一度書く
-        for offset, _, _ in hidden:
+        for offset, _, _, _ in hidden:
             rows.setdefault(offset, rows[max(o for o in rows if o <= offset)])
-        out, again = [], {offset for offset, _, _ in hidden}
+        out, again = [], {offset for offset, _, _, _ in hidden}
         # GDB は、別の行から、行の途中に進むと、その行では止まらない。ジャンプ先は、前の行と同じでも、もう一度書く
         # （例：ループの前の代入と、ループの条件が同じ行のとき、ループの先頭に戻った所）
-        entered = {target for code in self.codes for target in code.targets}
         again |= {begin for code, (begin, _) in zip(self.codes, ranges) if code.label in entered}
         for offset, line in sorted(rows.items()):
-            if not out or line != out[-1][1] or offset in again:
-                out.append((offset, line, True))
+            stops = offset not in passing or (offset, line, False, True) in hidden
+            if not out or (line, stops) != (out[-1][1], out[-1][3]) or offset in again:
+                out.append((offset, line, True, stops))
         return out + hidden
 
     def last_line(self, shown, ranges):
@@ -2416,8 +2445,9 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
     funcs = function_ranges(dbg, noi, base, code)
     unwind = Unwind(base, code, list(funcs.values()))
 
-    # 中間コードがある関数の行は、命令を出した文から決める。included は、その命令で止まったときに表示しない行
-    included = set()
+    # 中間コードがある関数の行は、命令を出した文から決める。included は、その命令で止まったときに表示しない行、
+    # passing は、止まらずに通り過ぎる行
+    included, passing = set(), set()
     for key, (fs, fe) in funcs.items():
         fdef = dbg.functions.get(key)
         info = functions.get((fdef["module"], split_name(key)[2])) if fdef else None
@@ -2427,10 +2457,12 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
         # 前の関数（__naked）の } の行が、この関数の先頭のアドレスになっていることがある
         fname = max(sorted({row[0] for row in inside}), key=[row[0] for row in inside].count)
         dbg.lines = [row for row in dbg.lines if not fs <= row[2] < fe]
-        for offset, line, shown in info.lines(fe - fs):
+        for offset, line, shown, stops in info.lines(fe - fs):
             dbg.lines.append((fname, line, fs + offset))
             if not shown:
                 included.add((fs + offset, line))
+            if not stops:
+                passing.add((fs + offset, line))
 
     # ソースファイルごとの行：ファイル名 → [(アドレス, 行)]（同じアドレスの複数の行も残す）
     per_file = {}
@@ -2472,7 +2504,7 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
             inside.sort(key=lambda r: (r[0], r not in included, r[1]))
             if inside[0][0] != fs:
                 inside.insert(0, (fs, inside[0][1]))
-            sequences.append((fe, inside))
+            sequences.append((fe, [(addr, line, (addr, line) not in passing) for addr, line in inside]))
         # 関数の外の行は入れない。SDCC は、__naked の関数の } の行に、関数の後ろのアドレス
         # （次の関数の先頭やデータ）を付ける。入れると、別の関数の行と重なる。
         if not sequences:

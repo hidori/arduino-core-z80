@@ -1,0 +1,81 @@
+name: ide-branch2
+
+on:
+  push:
+    branches: [claude/project-thread-swcpj3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  INDEX: package_z80core_index.json
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.build.outputs.release }}
+      publish: ${{ steps.build.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=
+          if gh release view boards-manager -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download boards-manager -R "$GITHUB_REPOSITORY" -D base -p "$INDEX"
+            base="--base-index base/$INDEX"
+          fi
+          scripts/build-package.py --out package $base
+          release=z80core-$(sed -n 's/^version=//p' z80/platform.txt)
+          echo "release=$release" >>"$GITHUB_OUTPUT"
+          if gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "公開済みのため、公開しない: $release"
+          else
+            echo "publish=true" >>"$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package/*
+
+  ide:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    uses: ./.github/workflows/ide.yml
+    with:
+      os: ${{ matrix.os }}
+
+  ide-windows-1:
+    needs: package
+    uses: ./.github/workflows/ide.yml
+    with:
+      os: windows-2025
+
+  ide-windows-2:
+    needs: [package, ide-windows-1]
+    if: needs.ide-windows-1.outputs.tested == 'false'
+    uses: ./.github/workflows/ide.yml
+    with:
+      os: windows-2025
+
+  ide-windows-3:
+    needs: [package, ide-windows-2]
+    if: needs.ide-windows-2.outputs.tested == 'false'
+    uses: ./.github/workflows/ide.yml
+    with:
+      os: windows-2025
+      last: true
+
