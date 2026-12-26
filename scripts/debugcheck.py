@@ -21,6 +21,7 @@
 """
 
 import glob
+import itertools
 import json
 import os
 import queue
@@ -77,11 +78,93 @@ def _read_debug_info(build):
                 if m:
                     funcs.add(m.group(1))
     starts = {k: v for k, v in starts.items() if k in funcs}
-    late = {}
+    # .cdb には、同じ行の命令が離れた所にあると、最後の 1 つしかない。アセンブラのリスト（.rst）には、すべてある
+    late, wrong, moved = {}, {}, []
     for rst in glob.glob(os.path.join(build, "**", "*.rst"), recursive=True):
         late.update(_late_calls(rst))
-    recs = [(f, line, late.get((f, line, addr), addr)) for f, line, addr in recs]
-    return recs, starts, ends, insns
+        recs += _listed_lines(rst, wrong, moved)
+    recs = [(f, late.get((f, line, addr), addr), line) for f, line, addr in recs]
+    recs = [(f, wrong.get((f, line, addr), line), addr) for f, addr, line in dict.fromkeys(recs)]
+    return recs, moved, starts, ends, insns
+
+
+def _codes(path):
+    """中間コードのダンプの、関数ごとの、中間コードの番号と行：{関数: {番号: 行}}（ダンプにある順）"""
+    found, func = {}, None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for text in f:
+            m = re.match(r".*?\(l(\d+):s\d+:k(\d+):[^)]*\)\s+(?:proc _(\w+) \[)?", text)
+            if m and (m.group(3) or m.group(2) == "0"):
+                func = m.group(3)
+            if m and func:
+                found.setdefault(func, {}).setdefault(int(m.group(2)), int(m.group(1)))
+    return found
+
+
+def _listed_lines(rst, wrong, moved):
+    """アセンブラのリストにある、行の印：[(ファイル, 行, アドレス)]
+
+    SDCC が誤った行を付けている所は、正しい行を wrong と moved に入れる。
+    - 最適化で加わった中間コードに、前後のどの文とも違う行が付いている：後の文の行にする
+      （wrong：{(ファイル, 行, アドレス): 正しい行}）
+    - ループの先頭に戻る jr に、ループの後の行が付いている（while の終わりが、条件付きの ret や jp になり、ループの後の
+      命令がないとき）：jr は、goto の行にする。ループの後の行は、その条件付きの命令にある
+      （moved：[(ファイル, 行, {アドレス})]）"""
+    stem = os.path.splitext(rst)[0]
+    if not os.path.exists(stem + ".dumprassgn"):
+        return []
+    raws, finals = _codes(stem + ".dumpraw1"), _codes(stem + ".dumprassgn")
+    functions = []          # 関数ごとの (名前, [(種類, 値...)])
+    with open(rst, encoding="utf-8", errors="replace") as f:
+        for text in f:
+            code = re.search(r";ic:(\d+): (.*)", text)
+            label = re.search(r"\tC\$([^$\s]+)\$(\d+)\$\S+\t= \.", text)
+            insn = re.match(r" +([0-9A-F]{6,8}) ([0-9A-F]{2})[0-9A-F ]* +\[", text)
+            if code:
+                name = re.match(r"\s*proc _(\w+) \[", code.group(2))
+                if name:
+                    functions.append((name.group(1), []))
+                if functions:
+                    functions[-1][1].append(("code", int(code.group(1)), code.group(2).strip()))
+            elif label and functions:
+                functions[-1][1].append(("line", label.group(1), int(label.group(2))))
+            elif insn and functions:
+                functions[-1][1].append(("insn", int(insn.group(1), 16), insn.group(2)))
+    found = []
+    for name, items in functions:
+        raw, final = raws.get(name, {}), finals.get(name, {})
+        order = {key: i for i, key in enumerate(raw)}
+        branches = {}       # ラベル → そこに進む、条件付きの中間コードの命令のアドレス
+        for i, item in enumerate(items):
+            if item[0] == "code" and not item[2].startswith("goto"):
+                for target in re.findall(r"goto (\w+\(\$\d+\))", item[2]):
+                    after = itertools.takewhile(lambda x: x[0] != "code", items[i + 1:])
+                    branches.setdefault(target, set()).update(x[1] for x in after if x[0] == "insn")
+        for i, item in enumerate(items):
+            if item[0] != "line":
+                continue
+            insn = next((x for x in items[i:] if x[0] == "insn"), None)
+            if insn is None:
+                continue
+            fname, line, addr = item[1], item[2], insn[1]
+            found.append((fname, line, addr))
+            # 前の命令の後の中間コード
+            before = list(itertools.takewhile(lambda x: x[0] != "insn", reversed(items[:i])))[::-1]
+            jump = next((k for k, x in enumerate(before) if x[0] == "code" and x[2].startswith("goto")), None)
+            if jump is not None and insn[2] in ("18", "C3"):
+                places = [branches[x[2][:-2]] for x in before[jump:] if x[0] == "code" and x[2][:-2] in branches]
+                if places:
+                    wrong[fname, line, addr] = final[before[jump][1]]
+                    moved.append((fname, line, set().union(*places)))
+                    continue
+            keys = [x[1] for x in items[i:] if x[0] == "code"]
+            if keys and keys[0] not in raw:
+                after = next((order[k] for k in keys if k in raw), None)
+                past = next((order[x[1]] for x in reversed(items[:i]) if x[0] == "code" and x[1] in raw), after)
+                lines = list(raw.values())
+                if after is not None and line not in lines[min(past, after):max(past, after) + 1]:
+                    wrong[fname, line, addr] = lines[after]
+    return found
 
 
 def _late_calls(rst):
@@ -99,7 +182,7 @@ def _late_calls(rst):
         for text in f:
             code = text.partition(";ic:")[2]
             label = re.search(r"\tC\$([^$\s]+)\$(\d+)\$\S+\t= \.", text)
-            insn = re.match(r" +([0-9A-F]{8}) [0-9A-F]{2}", text)
+            insn = re.match(r" +([0-9A-F]{6,8}) [0-9A-F]{2}", text)
             if code:
                 if begin is not None:
                     ended = call + (begin,)
@@ -190,11 +273,12 @@ def _line_table(gdb, elf):
 def check_lines(gdb, build):
     """行の対応のずれを、説明の文字列のリストで返す（空ならずれなし）"""
     elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
-    recs, starts, ends, insns = _read_debug_info(build)
+    recs, moved, starts, ends, insns = _read_debug_info(build)
     # SDCC は、.cdb のファイル名の英数字と . 以外を _ に変えるため、GDB の行表のファイル名に戻す
     table = _line_table(gdb, elf)
     names = {re.sub(r"[^A-Za-z0-9.]", "_", row[0]): row[0] for row in table}
     recs = [(names.get(f, f), line, addr) for f, line, addr in recs]
+    moved = [(names.get(f, f), line, places) for f, line, places in moved]
     ranges = _function_ranges(starts, ends, insns)
     problems = []
 
@@ -240,6 +324,8 @@ def check_lines(gdb, build):
     lines_of = {}
     for name, fname, line, addr in valid:
         lines_of.setdefault(name, set()).add(line)
+    for fname, line, places in moved:
+        lines_of.setdefault(_function_at(min(places), ranges), set()).add(line)
     at_addr = {}
     for name, fname, line, addr in valid:
         at_addr.setdefault((name, fname, addr), set()).add(line)
@@ -255,7 +341,12 @@ def check_lines(gdb, build):
         first_addr[fname, line] = min(addr, first_addr.get((fname, line), addr))
     for (fname, line), addr in sorted(first_addr.items()):
         commands.append("info line %s:%d" % (fname, line))
-        expects.append(("line", fname, line, addr))
+        expects.append(("line", fname, line, {addr}))
+    for fname, line, places in moved:
+        if (fname, line) not in first_addr:
+            first_addr[fname, line] = None
+            commands.append("info line %s:%d" % (fname, line))
+            expects.append(("line", fname, line, places))
     answers = _gdb_batch(gdb, elf, commands)
     for i, e in enumerate(expects):
         ans = answers.get(i, "")
@@ -267,8 +358,9 @@ def check_lines(gdb, build):
                                 % (e[2], e[1], e[3], e[4], ans))
         else:
             m = re.search(r"address (0x[0-9a-fA-F]+)", ans)
-            if not m or int(m.group(1), 16) != e[3]:
-                problems.append("%s:%d：0x%x になるべきが、GDB は「%s」" % (e[1], e[2], e[3], ans))
+            if not m or int(m.group(1), 16) not in e[3]:
+                problems.append("%s:%d：%s になるべきが、GDB は「%s」"
+                                % (e[1], e[2], "・".join("0x%x" % a for a in sorted(e[3])), ans))
     return problems
 
 
@@ -587,8 +679,9 @@ class DebugSession:
         self.out.lines.clear()
         for l in lines:
             self._log("< " + l)
-        for l in lines:           # IDE の「デバッグ コンソール」に、赤い字で表示される
-            if l.startswith('&"') and re.search("warning|警告", l):
+        for l in lines:           # IDE の「デバッグ コンソール」に、赤い字で表示される。起動の途中の警告は、MI の形ではない
+            if (l.startswith('&"') or not re.match(r'\d*[\^*+=~@&]|\(gdb\)', l)) \
+                    and re.search("warning|警告|exception|例外", l, re.I):
                 raise DebugError("GDB が警告を表示しました：%s" % l)
 
     def wait_stop(self, timeout):
@@ -716,6 +809,11 @@ class DebugSession:
         r = self.do("stack-list-variables --thread 1 --frame 0 --all-values")
         return [(name, re.sub(r"\\(.)", r"\1", value)) for name, value in
                 re.findall(r'name="([^"]*)"(?:,arg="1")?,value="((?:[^"\\]|\\.)*)"', r)]
+
+    def types(self):
+        """IDE の「変数」の Local の型：[(名前, 型)]"""
+        r = self.do("stack-list-variables --thread 1 --frame 0 --simple-values")
+        return re.findall(r'name="([^"]*)"(?:,arg="1")?,type="([^"]*)"', r)
 
     def restart(self, running):
         """再起動・Reset device（gdb.ts の restartRequest）。実行中なら止めてから。"""

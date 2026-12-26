@@ -14,6 +14,8 @@
   実行/<名前>          .COM を CP/M で実行し、コンソールの出力が expected.txt と完全に同じであること
   書き込み/<名前>      「書き込み」（arduino-cli upload）で MAME が起動し、プログラムの出力が端末の画面に出て、
                        CP/M に戻ること（scripts/screencheck.py）
+  設定/<対象>          README.md の「設定」（platform.local.txt、環境変数、.env）と、run-cpm.sh のオプションが使われること。
+                       「メニュー」は、「ツール → MAME デバッガ」の選択で、「デバッグを開始」の設定が変わらないこと
   行の対応/<名前>      GDB が表示する行が、SDCC の行の記録と同じであること（scripts/debugcheck.py）
   取得の失敗/<対象>    ツールや ROM を取得できないときや、中身が違うときに、理由を示して失敗し、壊れたファイルを
                        残さないこと（scripts/fetchcheck.py）
@@ -37,6 +39,7 @@ tests/cpm/<名前>/ の内容：
                     CR LF 以外の改行は、出力の CR を <CR>、LF を <LF> と書く
   input.txt         （任意）コンソールへの入力。プログラムが READY の行を出力したら、
                     その内容を 1 文字ずつ送る（改行 LF は CR に変換する）
+  command.txt       （任意）A>TEST の後に付ける引数
   gdb.txt           （任意）GDB のコマンド。「デバッグ/<名前>」として、MAME を gdbstub 付きで起動し、GDB を
                     つないで実行する。プログラムのコンソールの出力も expected.txt と比べる
   gdb-expected.txt  GDB の出力に、この順に含まれるべき行の正規表現（1 行に 1 つ）
@@ -183,6 +186,19 @@ def quiet_mame(mame, work, env, slow=0, flags=()):
         f.write(text)
     os.chmod(script, 0o755)
     return dict(env, Z80CORE_MAME=script, Z80TEST_MAME=mame, Z80TEST_DIR=work)
+
+
+def logging_program(work, name, program):
+    """<work>/<name>-args.txt に引数を残してから program を起動するスクリプトを作り、そのパスを返す"""
+    script = os.path.join(work, name + (".cmd" if WINDOWS else ".sh"))
+    if WINDOWS:
+        text = '@echo off\r\n>>"%%Z80TEST_DIR%%\\%s-args.txt" echo %%*\r\n"%s" %%*\r\n' % (name, program)
+    else:
+        text = '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$Z80TEST_DIR/%s-args.txt"\nexec %s "$@"\n' % (name, shlex.quote(program))
+    with open(script, "w", newline="") as f:
+        f.write(text)
+    os.chmod(script, 0o755)
+    return script
 
 
 def read_hex(path):
@@ -445,6 +461,14 @@ class Tester:
         missing = sorted(set(want) - set(os.listdir(folder)))
         if missing:
             raise Failure("ファイルがありません：%s" % " ".join(missing))
+        # ほかのデバッガやツールのためのファイル（README.md の「ビルドで出力するファイル」）
+        parts = [".rst", ".lst", ".adb", ".asm", ".dumpraw1", ".dumprassgn"]
+        want = [os.path.join("sketch", name + ".ino.cpp" + e) for e in parts]
+        crt0 = glob.glob(os.path.join(glob.escape(sketch.build), "**", "crt0*.rst"), recursive=True)
+        missing = [f for f in want if not os.path.exists(os.path.join(sketch.build, f))
+                   or not os.path.getsize(os.path.join(sketch.build, f))]
+        if missing or not crt0:
+            raise Failure("ビルドフォルダにファイルがありません：%s" % " ".join(missing or ["crt0 の .rst"]))
         # .hex と .ihx は、0100h に置く .COM と同じ内容
         with open(os.path.join(folder, name + ".ino.com"), "rb") as f:
             program = f.read()
@@ -601,8 +625,11 @@ class Tester:
             con.send("CPM\r")
             if not con.wait_for("\nA>", BOOT_TIMEOUT):
                 raise Failure("CP/M のプロンプトが出ません\n" + tail(con.text()))
-            con.send("TEST\r")
-            if not con.wait_for("TEST\r", BOOT_TIMEOUT) or not con.wait_for("\n", BOOT_TIMEOUT):
+            command = "TEST"
+            if os.path.exists(os.path.join(sketch.path, "command.txt")):
+                command += " " + read_text(os.path.join(sketch.path, "command.txt")).rstrip("\n")
+            con.send(command + "\r")
+            if not con.wait_for(command + "\r", BOOT_TIMEOUT) or not con.wait_for("\n", BOOT_TIMEOUT):
                 raise Failure("CP/M がコマンドを受け付けません\n" + tail(con.text()))
             start = con.mark
             if os.path.exists(input_file):
@@ -667,20 +694,8 @@ class Tester:
             flags += ["-debugger", "none", "-debuglog"]
         env = quiet_mame(self.mame(), out, self.env, flags=flags)
         log = os.path.join(out, "upload.log")
-        with open(log, "wb") as f:
-            p = subprocess.Popen([self.cli, "upload", "-b", FQBN + (":mamedebug=builtin" if debugger else ""),
-                                  "--format", "json", "--input-dir", sketch.build, sketch.path],
-                                 stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, cwd=out, env=env,
-                                 **OWN_GROUP)
-            try:
-                code = p.wait(timeout=120)
-            except subprocess.TimeoutExpired:
-                raise Failure("arduino-cli upload が終わりません\n" + tail(read_text(log)))
-            finally:
-                debugcheck.kill_tree(p.pid)
-                p.wait()
-        if code != 0:
-            raise Failure("arduino-cli upload が失敗しました（%d）\n%s" % (code, tail(read_text(log))))
+        run_mame([self.cli, "upload", "-b", FQBN + (":mamedebug=builtin" if debugger else ""),
+                  "--format", "json", "--input-dir", sketch.build, sketch.path], out, env, log)
         # IDE の「出力」に出るもの：run-cpm が示すファイルの名前と、MAME が終わるときの速度だけ
         output = json.loads(read_text(log))
         lines = output["stdout"].splitlines()
@@ -696,12 +711,152 @@ class Tester:
         check_files(out, UPLOAD_FILES)
         if debugger and not (os.path.exists(debug_log) and "MAME debugger" in read_text(debug_log)):
             raise Failure("MAME のデバッガが動いていません：%s" % read_text(os.path.join(out, "mame-args.txt")))
-        shots = glob.glob(os.path.join(out, "snap", "**", "*.png"), recursive=True)
-        if len(shots) != 1:
-            raise Failure("MAME の画面が保存されていません\n" + tail(read_text(log)))
-        error = screencheck.check_screen(shots[0], os.path.basename(sketch.path), read_text(sketch.expected))
+        check_screen(sketch, out, log)
+
+    # --- 設定（README.md の「設定」）---------------------------------------------
+
+    def settings(self, folder, flags=()):
+        """MAME・ROM フォルダ・Python 3 の設定に使う値と、環境変数を作る：({設定の名前: 値}, 環境変数)"""
+        env = quiet_mame(self.mame(), folder, self.env, flags=flags)
+        roms = os.path.join(folder, "roms")
+        shutil.copytree(os.path.join(self.rom_dir(), MACHINE), os.path.join(roms, MACHINE))
+        return {"mame": env["Z80CORE_MAME"], "rom_dir": roms,
+                "python": logging_program(folder, "python", sys.executable)}, env
+
+    def check_settings_used(self, folder, values, script):
+        """設定した MAME・ROM フォルダ・Python 3 が使われたことを確かめ、記録を消す。script は Python で動かすもの"""
+        logs = {name: os.path.join(folder, name + "-args.txt") for name in ("mame", "python")}
+        for name, log in logs.items():
+            if not os.path.exists(log):
+                raise Failure("設定した %s が使われていません" % name)
+        if values["rom_dir"] not in read_text(logs["mame"]):
+            raise Failure("設定した ROM フォルダが使われていません：%s" % read_text(logs["mame"]))
+        if script not in read_text(logs["python"]):
+            raise Failure("設定した Python で %s が動いていません：%s" % (script, read_text(logs["python"])))
+        for log in logs.values():
+            os.remove(log)
+
+    def check_platform_local(self, sketch):
+        """platform.local.txt の設定が、ビルド・「書き込み」・デバッグで使われ、環境変数より優先される。
+        利用者の platform.local.txt に触れないように、Core の複製で確かめる"""
+        top = os.path.join(self.work, "settings")
+        remove_tree(top)
+        core = os.path.join(top, "sketchbook", "hardware", "Z80Core", "z80")
+        source = os.path.join(self.env["ARDUINO_DIRECTORIES_USER"], "hardware", "Z80Core", "z80")
+        shutil.copytree(source, core, ignore=shutil.ignore_patterns("deps", "platform.local.txt"))
+        deps = os.path.join(source, "tools", "deps")
+        if os.path.isdir(deps):
+            link_folder(deps, os.path.join(core, "tools", "deps"))
+        folder = os.path.join(top, "my tools")
+        values, env = self.settings(folder, ["-nothrottle", "-seconds_to_run", "15", "-snapshot_directory", "snap"])
+        gdb = self.gdb(sketch)
+        if not WINDOWS:     # Windows の cortex-debug は .cmd を起動できない
+            gdb = logging_program(folder, "gdb", gdb)
+        with open(os.path.join(core, "platform.local.txt"), "w", encoding="utf-8") as f:
+            for name, value in values.items():
+                f.write("tools.mame.%s=%s\n" % (name, value.replace("\\", "/") if WINDOWS else value))
+            f.write("debug.cortex-debug.custom.gdbPath=%s\n" % gdb.replace("\\", "/"))
+        if WINDOWS:
+            values["rom_dir"] = values["rom_dir"].replace("\\", "/")
+        env.update(ARDUINO_DIRECTORIES_USER=os.path.join(top, "sketchbook"),
+                   ARDUINO_BUILD_CACHE_PATH=os.path.join(top, "cache"),
+                   **{"Z80CORE_" + name: os.path.join(top, "none") for name in ("MAME", "ROM_DIR", "PYTHON")})
+        ok, output = self.compile(sketch.path, os.path.join(top, "compile"), env)
+        build = os.path.join(top, "compile", "build")
+        if not ok or re.search(r"警告|\bwarning\b", output, re.I):
+            raise Failure("ビルドに失敗したか、警告が出ました\n" + tail(output))
+        if "cdb2elf.py" not in read_text(os.path.join(folder, "python-args.txt")):
+            raise Failure("ビルドで、設定した Python が使われていません")
+
+        out = os.path.join(top, "upload")
+        os.mkdir(out)
+        log = os.path.join(out, "upload.log")
+        run_mame([self.cli, "upload", "-b", FQBN, "--input-dir", build, sketch.path], out, env, log)
+        check_screen(sketch, out, log)
+        self.check_settings_used(folder, values, "mkdisk.py")
+
+        out = os.path.join(top, "debug")
+        os.mkdir(out)
+        conf = debugcheck.debug_info(self.cli, FQBN, build, sketch.path, env)
+        if conf.get("gdbPath") != gdb.replace("\\", "/"):
+            raise Failure("設定した GDB が使われません：%s" % conf.get("gdbPath"))
+        ino = os.path.join(sketch.path, os.path.basename(sketch.path) + ".ino")
+        line = read_text(ino).splitlines().index("    p_termcpm();") + 1
+        s = debugcheck.DebugSession(conf, out, env, os.path.join(out, "debug.log"), gdb_cwd=out)
+        try:
+            error = s.start([(ino, line)])
+            stop = None if error else s.wait_stop(60)
+            if not error and (not stop or stop[:3] != ("breakpoint-hit", os.path.basename(ino), line)):
+                error = "%d 行で止まるべきが %s" % (line, stop)
+            error = error or s.stop(False)
+        finally:
+            s.close()
         if error:
-            raise Failure("%s（%s）" % (error, shots[0]))
+            raise Failure("デバッグ：%s（%s）" % (error, os.path.join(out, "debug.log")))
+        self.check_settings_used(folder, values, "mame-gdbserver.py")
+
+    def check_menu(self, sketch):
+        """「ツール → MAME デバッガ」のどれを選んでも、「デバッグを開始」で使う設定は同じ"""
+        menu = "menu.mamedebug."
+        text = read_text(os.path.join(ROOT, "z80", "boards.txt"))
+        options = re.findall(r"^cpm\.%s(\w+)=" % re.escape(menu), text, re.M)
+        found = {option: debugcheck.debug_info(self.cli, "%s:mamedebug=%s" % (FQBN, option), sketch.build, sketch.path, self.env)
+                 for option in options}
+        want = debugcheck.debug_info(self.cli, FQBN, sketch.build, sketch.path, self.env)
+        if len(found) < 3 or any(conf != want for conf in found.values()):
+            raise Failure("メニューの選択で、デバッグの設定が変わります：%s\n選択なし：%s" % (found, want))
+
+    def check_make(self):
+        """README.md の「設定」の環境変数が、.env に書いたものも、環境変数にしたものも、make から渡る"""
+        out = os.path.join(self.work, "make")
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(os.path.join(out, "scripts"))
+        shutil.copy(os.path.join(ROOT, "Makefile"), out)
+        names = sorted(set(re.findall(r"`(Z80CORE_\w+)`", read_text(os.path.join(ROOT, "README.md")))))
+        example = read_text(os.path.join(ROOT, ".env.example"))
+        missing = [n for n in names if not re.search(r"^#?%s=" % n, example, re.M)]
+        if not names or missing:
+            raise Failure(".env.example にありません：%s" % " ".join(missing))
+        with open(os.path.join(out, "scripts", "test-cpm.py"), "w") as f:
+            f.write("import os\n[print(k, v) for k, v in sorted(os.environ.items()) if k.startswith('Z80CORE_') and v]\n")
+        clean = {k: v for k, v in self.env.items() if k not in names}
+        values = {n: "/my tools/" + n for n in names}
+        for case, env in (("環境変数", dict(clean, **values)), (".env", clean), ("指定なし", clean)):
+            env_file = os.path.join(out, ".env")
+            if case == ".env":
+                with open(env_file, "w") as f:
+                    f.write("".join("%s=%s\n" % v for v in values.items()))
+            elif os.path.exists(env_file):
+                os.remove(env_file)
+            r = subprocess.run(["make", "-s", "test"], cwd=out, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            got = r.stdout.decode("utf-8", "replace").splitlines()
+            if r.returncode != 0 or got != ([] if case == "指定なし" else ["%s %s" % v for v in sorted(values.items())]):
+                raise Failure("%s：make から渡る環境変数が違います\n%s" % (case, tail("\n".join(got))))
+
+    def check_run_cpm(self, sketch):
+        """run-cpm.sh（Windows では run-cpm.bat）で .COM を直接実行する。MAME・ROM フォルダ・Python 3 は、
+        環境変数か、オプションで指定する（オプションを優先する）。.COM より後の引数は MAME に渡る"""
+        tools = os.path.join(self.env["ARDUINO_DIRECTORIES_USER"], "hardware", "Z80Core", "z80", "tools")
+        command = ["cmd", "/d", "/c", "call", os.path.join(tools, "run-cpm.bat")] if WINDOWS \
+            else ["sh", os.path.join(tools, "run-cpm.sh")]
+        for case in ("option", "env"):
+            out = os.path.join(sketch.out, "run-cpm-" + case)
+            shutil.rmtree(out, ignore_errors=True)
+            values, env = self.settings(out)
+            names = {name: "Z80CORE_" + name.upper() for name in values}
+            options = []
+            if case == "option":
+                env.update(dict.fromkeys(names.values(), os.path.join(out, "none")))
+                options = ["--%s=%s" % (name.replace("_", "-"), value) for name, value in values.items()]
+            else:
+                env.update({names[name]: value for name, value in values.items()})
+            log = os.path.join(out, "run.log")
+            com = os.path.join(out, os.path.basename(sketch.file(".com")))
+            shutil.copy(sketch.file(".com"), com)
+            run_mame(command + options + [com, "-nothrottle", "-seconds_to_run", "15", "-snapshot_directory", "snap"],
+                     out, env, log)
+            check_screen(sketch, out, log)
+            self.check_settings_used(out, values, "mkdisk.py")
 
     # --- デバッグ -------------------------------------------------------------
 
@@ -784,6 +939,48 @@ class Tester:
         args = read_text(os.path.join(out, "mame-args.txt"))
         if "-window" not in args.split():
             raise Failure("MAME をウィンドウで開く指定（-window）がありません：%s" % args)
+
+
+def run_mame(command, out, env, log):
+    """command を実行し、MAME が決めた時間だけ動いて、正しく終わることを確かめる"""
+    with open(log, "wb") as f:
+        p = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, cwd=out, env=env,
+                             **OWN_GROUP)
+        try:
+            code = p.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            raise Failure("終わりません：%s\n%s" % (" ".join(command), tail(read_text(log))))
+        finally:
+            debugcheck.kill_tree(p.pid)
+            p.wait()
+    if code != 0:
+        raise Failure("失敗しました（%d）：%s\n%s" % (code, " ".join(command), tail(read_text(log))))
+
+
+def check_screen(sketch, out, log):
+    """MAME が終わるときに <out>/snap に保存した画面に、プログラムの出力があり、CP/M に戻っていることを確かめる"""
+    shots = glob.glob(os.path.join(glob.escape(out), "snap", "**", "*.png"), recursive=True)
+    if len(shots) != 1:
+        raise Failure("MAME の画面が保存されていません\n" + tail(read_text(log)))
+    error = screencheck.check_screen(shots[0], os.path.basename(sketch.path), read_text(sketch.expected))
+    if error:
+        raise Failure("%s（%s）" % (error, shots[0]))
+
+
+def link_folder(source, link):
+    """link を、フォルダ source を指すリンクにする（Windows では、権限の要らないジャンクション）"""
+    if WINDOWS:
+        subprocess.run(["cmd", "/d", "/c", "mklink", "/J", link, source], check=True, stdout=subprocess.DEVNULL)
+    else:
+        os.symlink(source, link)
+
+
+def remove_tree(folder):
+    """フォルダを削除する。中のリンクの先は削除しない"""
+    link = os.path.join(folder, "sketchbook", "hardware", "Z80Core", "z80", "tools", "deps")
+    if os.path.lexists(link):
+        (os.rmdir if WINDOWS else os.remove)(link)
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def check_patterns(output, patterns):
@@ -923,6 +1120,24 @@ def scenario_operations(s, sketch):
     return s.stop(False)
 
 
+def scenario_registers(s, sketch):
+    """IDE の「Registers」に、すべてのレジスタの値が正しい名前で出る（tests/cpm/Registers/Registers.ino）"""
+    stop = s.wait_stop(60)
+    if not stop or stop[1] != "Registers.ino":
+        return "check() で止まりません：%s" % (stop,)
+    found = s.registers()
+    want = {"af'": 0x1112, "bc'": 0x2122, "de'": 0x3132, "hl'": 0x4142, "af": 0x5152, "bc": 0x6162, "de": 0x7172,
+            "hl": 0x8182, "ix": 0x9192, "iy": 0xA1A2, "pc": stop[3]}
+    wrong = {name: hex(found.get(name, -1)) for name, value in want.items() if found.get(name) != value}
+    if wrong:
+        return "レジスタの値が違います：%s" % wrong
+    # SP の指す所に、check() から戻る場所（pop ix、ret）のアドレスがある
+    back = s.read_memory("*(unsigned int *)0x%x" % found["sp"], 3)
+    if back != "dde1c9":
+        return "SP が違います：0x%x（戻る場所のコード %s）" % (found["sp"], back)
+    return s.stop(False)
+
+
 def step_line(text):
     """tests/cpm/Step/Step.ino の行の番号"""
     lines = read_text(os.path.join(ROOT, "tests", "cpm", "Step", "Step.ino")).splitlines()
@@ -961,6 +1176,7 @@ def scenario_steps(s, sketch):
     """setup() の先頭から終わりまで、ステップインを繰り返し、止まった行・コールスタック・変数の値のすべてが
     steps.txt と同じであることを確かめる。別のファイルの関数（report）に入ったら、ステップアウトで戻る"""
     wants = [l for l in read_text(os.path.join(sketch, "steps.txt")).splitlines() if not l.startswith("#")]
+    types = {}
     source = read_text(os.path.join(sketch, "Step.ino")).splitlines()
     last = "setup:%d " % (source.index("    p_termcpm();") + 1)
     wrong, got = [], []
@@ -973,7 +1189,10 @@ def scenario_steps(s, sketch):
                     return "%d 回目の後、ステップアウトで戻りません：%s" % (len(got), stop)
                 continue
             got.append(step_state(s))
+            found = types.setdefault(got[-1].split(":")[0], [])
+            found += [t for t in s.types() if t not in found]
             if got[-1].startswith(last):
+                got += ["型 %s | %s" % (func, "; ".join("%s=%s" % t for t in found)) for func, found in types.items()]
                 break
             stop = s.step("exec-step")
     finally:
@@ -1007,7 +1226,7 @@ def scenario_over_out(s, sketch):
     # 関数の最後の文にブレークポイントを置き、起動し直す
     calls, name = {}, None
     for i, l in enumerate(source, 1):
-        m = re.match(r"\w+ (\w+)\(.*\)", l)
+        m = re.match(r"(?:\w+ )+(\w+)\(.*\)", l)
         name = m.group(1) if m else name
         if l.startswith("    return") and name:
             calls[name] = i
@@ -1178,6 +1397,7 @@ SCENARIO_BREAKPOINTS = {
     "scenario_operations": [("Debug.ino", 19)],
     "scenario_steps": [("Step.ino", STEP_LINE)],
     "scenario_over_out": [("Step.ino", STEP_LINE)],
+    "scenario_registers": [("Registers.ino", 15)],
     "scenario_again": [("Debug.ino", 19)],
     "scenario_ide_exit": [("Debug.ino", 19)],
 }
@@ -1213,6 +1433,11 @@ def all_items(t):
               if "/examples/" in x.name or x.name == "multi_file-1"]
     items.append(("書き込み/MAME内蔵デバッガ", s["BDOS/examples/HelloWorld"],
                   functools.partial(t.check_upload, debugger=True)))
+    items.append(("設定/platform.local.txt", s["BDOS/examples/HelloWorld"], t.check_platform_local))
+    items.append(("設定/run-cpm", s["BDOS/examples/HelloWorld"], t.check_run_cpm))
+    items.append(("設定/メニュー", s["BDOS/examples/HelloWorld"], t.check_menu))
+    if not WINDOWS:
+        items.append(("設定/make", None, t.check_make))
     items += [("行の対応/" + x.name, x, t.check_lines) for x in s.values()]
     items += [("デバッグ/" + x.name, x, t.check_gdb_commands) for x in s.values()
               if os.path.exists(os.path.join(x.path, "gdb.txt"))]
@@ -1225,6 +1450,7 @@ def all_items(t):
         ("ステップオーバーとステップアウト", "Step", scenario_over_out, 0),
         ("スケッチの.cファイル", "multi_file-1", scenario_tab, 0),
         ("一時停止と実行中の操作", "HelloWorld", scenario_running, 0),
+        ("レジスタ", "Registers", scenario_registers, 0),
         ("連打とデバッグ中の開始", "Debug", scenario_again, 0),
         ("MAMEの起動が遅いとき", "Debug", scenario_breakpoint13, SLOW_START),
     ):

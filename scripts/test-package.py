@@ -375,9 +375,25 @@ class Tester:
             output = self.run(compile_args, "settings-no-sdcc", fail=True)
             if "missing/sdcc" not in re.sub(r"\s", "", output).replace("\\", "/"):   # PowerShell は途中で改行する
                 raise Failure("platform.local.txt の compiler.path が効いていません\n" + output[-3000:])
+            os.remove(local)
+            # スケッチブックに手動でコピーした Core があれば、そちらを使う
+            if not os.path.samefile(self.used_core(sketch, "settings-installed"), self.core_dir(version)):
+                raise Failure("インストールした Core が使われません")
+            copied = os.path.join(self.env["ARDUINO_DIRECTORIES_USER"], "hardware")
+            shutil.copytree(self.core_dir(version), os.path.join(copied, "Z80Core", "z80"), symlinks=True)
+            try:
+                if not os.path.samefile(self.used_core(sketch, "settings-copied"), os.path.join(copied, "Z80Core", "z80")):
+                    raise Failure("スケッチブックに手動でコピーした Core が使われません")
+            finally:
+                shutil.rmtree(copied)
         finally:
             if os.path.exists(local):
                 os.remove(local)
+
+    def used_core(self, sketch, name):
+        """使われる Core のフォルダ"""
+        output = self.run(["compile", "-b", FQBN, "--show-properties=expanded", sketch], name)
+        return re.search(r"^runtime\.platform\.path=(.+?)\r?$", output, re.M).group(1)
 
     def check(self, version, phase):
         """インストールした Core で、ビルド・実行・デバッグを確かめる"""

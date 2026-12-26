@@ -13,6 +13,7 @@ typedef union { uint16_t word; uint8_t byte[2]; } both_t;
 typedef int16_t (*op_t)(int16_t, int16_t);
 
 volatile int16_t result;
+volatile int32_t wide_result;
 int16_t grid[2][3];
 static uint8_t calls;
 
@@ -233,6 +234,133 @@ int16_t pass(op_t f, int16_t a, int16_t b)
     return f(a, b);
 }
 
+/* 符号のある char・_Bool・_BitInt */
+signed char kinds(signed char c, _Bool on, unsigned _BitInt(12) w)
+{
+    signed char d = c * 2;
+    _Bool off = !on;
+    _BitInt(20) big = w;
+    big *= -100;
+    result = off ? 1 : (int16_t)(big / 1000);
+    result -= (int16_t)big;
+    w -= 95;
+    d -= w;
+    return d;
+}
+
+/* 値の下位のバイトだけを使う（最適化で、上位のバイトの計算が消える） */
+uint8_t low(uint32_t v, uint32_t w)
+{
+    uint32_t t = v * 3;
+    result = (uint8_t)t;
+    w += v;
+    result += (uint8_t)w;
+    return (uint8_t)(t >> 1);
+}
+
+/* 引数への代入。最適化で消える代入と、一部のバイトだけが変わる代入がある */
+int16_t limit(int16_t n, uint32_t m, int16_t k)
+{
+    m |= 0x50;
+    if (n > k)
+        n = k;
+    result = n + (int16_t)m;
+    k = 0;
+    n = result;
+    m = 7;
+    return n;
+}
+
+/* 終わったときの値が決まっているループ */
+uint16_t delay(void)
+{
+    uint16_t n;
+    for (n = 0; n < 5; n++)
+        result++;
+    uint8_t i = 0;
+    while (i < 2)
+        i++;
+    result = i;
+    return n;
+}
+
+/* 計算が標準ライブラリの呼び出しに変わる代入が、続けてある */
+int32_t area2(int16_t w, int32_t h)
+{
+    int32_t a = w * h;
+    int32_t b = a / 7;
+    result = (int16_t)b;
+    a = b % w;
+    b = a * h;
+    return a + b;
+}
+
+/* ループの後が、引数のない関数の呼び出しだけか、何もない（どちらも、条件付きの命令 1 つになる） */
+void tick(void)
+{
+    calls++;
+}
+
+void last(uint8_t n)
+{
+    while (n--)
+        result += n;
+    tick();
+}
+
+void drain(uint8_t n)
+{
+    while (n--)
+        result -= n;
+}
+
+/* スタックの引数を変えて、続けて渡す（メモリーに書く命令が、次の文の命令の後ろに移る） */
+int8_t adjust(const uint8_t *p, uint16_t k, int16_t n)
+{
+    uint8_t list[4] = {1, 2, 3, 4};
+    n += 968;
+    report(n);
+    n |= k;
+    report(n);
+    result = list[1] + *p;
+    return n;
+}
+
+/* 退避した変数の場所に、後で別の変数の値が入る */
+int8_t spill(void)
+{
+    uint16_t i = 0;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        uint32_t t = 10;
+        t ^= i;
+    }
+    wide_result = -(int32_t)i;
+    uint16_t k = i + 2;
+    k |= k ^ 12799;
+    uint8_t m = i;
+    k = (int32_t)k != 8L ? 16831 : 21970;
+    wide_result = (int32_t)m ^ (int32_t)i ^ (int32_t)k;
+    return (int8_t)(m + 1);
+}
+
+/* 引数の下位のバイトだけを使う（上位のバイトのレジスタには、別の値が入ることがある） */
+uint8_t half(uint32_t v, uint32_t n)
+{
+    if ((uint8_t)n < (uint8_t)v)
+        n++;
+    wide_result = n;
+    return n >> 3;
+}
+
+int16_t element(uint32_t i, int32_t n)
+{
+    int16_t list[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    list[(uint8_t)i & 7] += n;
+    result = (int16_t)i + list[5];
+    return list[4];
+}
+
 void setup(void)
 {
     item_t it = {0, 0, {0, 0}, ""};
@@ -265,6 +393,19 @@ void setup(void)
     report(apply(subtract, 9, 4));
     report(pass(leaf, 7, 8));
     report(calls);
+    report(kinds(-3, 1, 100));
+    report(low(0x12345678, 0x01020304));
+    report(limit(1000, 0x12340005, 300));
+    report(delay());
+    report(area2(12, 34567));
+    last(2);
+    drain(3);
+    report(result);
+    report(adjust((const uint8_t *)"A", 18, 7));
+    report(spill());
+    report(wide_result);
+    report(half(344541L, 77777L));
+    report(element(344541L, 77777L));
     p_termcpm();
 }
 

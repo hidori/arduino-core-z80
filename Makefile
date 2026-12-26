@@ -12,7 +12,9 @@ Z80CORE_SKETCHBOOK_DIR ?=
 # ROM の置き場所。環境変数か .env の Z80CORE_ROM_DIR で指定する。
 # 未指定なら、IDE でのビルドや「書き込み」と同じ既定の場所を使う（$(CORE_DIR)/tools/fetch-rc2014.sh を参照）。
 Z80CORE_ROM_DIR ?=
-export Z80CORE_ROM_DIR
+
+# README.md の「設定」の環境変数は、.env に書いたものもスクリプトに渡す
+export Z80CORE_ROM_DIR Z80CORE_MAME Z80CORE_PYTHON Z80CORE_GDB Z80CORE_SKETCHBOOK_DIR
 
 .PHONY: deploy tools test
 
