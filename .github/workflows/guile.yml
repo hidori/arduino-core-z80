@@ -11,7 +11,7 @@ jobs:
       - env: { D: "${{ matrix.dir }}" }
         run: |
           mkdir -p "$D"; cp -r z80 "$D/z80"; cd "$D/z80/tools"; sh fetch-tools.sh gdb python >/dev/null; tail -5 deps/bin/z80-unknown-elf-gdb
-          sed 's|/proc/self/fd/9|'"$D/z80/tools/deps/$(ls -d deps/Cellar/gdb/* | sed s,deps/,,)/share/gdb"'|' deps/bin/z80-unknown-elf-gdb > deps/bin/old-gdb; chmod +x deps/bin/old-gdb
+          sed 's|:$deps/Cellar/gdb/[^"]*||g' deps/bin/z80-unknown-elf-gdb > deps/bin/old-gdb; chmod +x deps/bin/old-gdb; grep GUILE deps/bin/old-gdb
           bad=0
           for l in "LANG=C.UTF-8" "LANG=en_US.UTF-8" "LC_ALL=C" "LANG=C" "X=1"; do
             echo "=== $l"
