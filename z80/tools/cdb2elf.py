@@ -1224,6 +1224,7 @@ class ICode:
         self.loads = m.group(1) if m else None     # メモリーに置く変数の値を、一時変数に入れる
         m = re.match(r"(?!iTemp)(\w+) \[k\d+ lr\d+:\d+ so:[^]]*\]\{[^}]*\}\{[^}]*\}(?:\[[^]]*\])? :?= ", text)
         self.stores = m and m.group(1)         # メモリーに置く変数への代入
+        self.memory = set(re.findall(r"\b(_\w+) \[k\d+ lr0:0 ", text))  # 名前が出てくる、メモリーに置く変数
         self.mentions = re.findall(r"\b_\w+_\d+_\d+\b", text)  # 名前が出てくる変数
         self.updates = bool(m) and m.group(1) in re.findall(r"(\w+) \[k\d+ lr", text[m.end():])  # その変数の値を使う計算
         m = re.match(r"(\w+)\(\$(\d+)\) :", text)
@@ -1253,7 +1254,8 @@ class Function:
         self.returns = ""    # 戻り値の型
         self.live = None     # 中間コードごとの、直前と直後に値が要る一時変数の集合
         self.jumps = {}      # 関数の先頭からの位置 → その位置にある、関数の中へのジャンプ命令の、行き先のラベルの番号
-        self.after = {}      # jumps の命令の位置 → その次の命令の位置
+        self.memory = {}     # 関数の先頭からの位置 → その位置の命令が読み書きする、メモリーに置く変数の名前
+        self.after = {}      # 関数の先頭からの位置 → その次の命令の位置
         self.leaves = {}     # 関数の先頭からの位置 → その位置にある、関数の外へのジャンプ命令と ret が、無条件かどうか
         self.tails = set()   # 関数の外への無条件のジャンプ命令（関数の呼び出しと ret をまとめたもの）の、関数の先頭からの位置
         self.closing = None  # } の行の命令（ret など）の、関数の先頭からの位置
@@ -1439,11 +1441,12 @@ class Function:
         return out
 
     def move_marks(self):
-        """条件付きのジャンプの前に書かれた、ジャンプの後の中間コードの位置を、ジャンプの後に直す
+        """命令より前に書かれた、その命令の後の中間コードの位置を直す
 
         SDCC は、最後の最適化（peephole）で続きの命令をまとめて書き換えると、間にある中間コードの印を、書き換えた最初の
-        命令の前に集める（例：and a,#3 ; jr nz,… ; ld d,#0 の最後が ld d,a になる）。そのままでは、ジャンプする
-        ときも、ジャンプしないときだけ実行する行で止まる。"""
+        命令の前に集める（例：and a,#3 ; jr nz,… ; ld d,#0 の最後が ld d,a になる）。そのままでは、条件付きのジャンプを
+        するときも、しないときだけ実行する行で止まる。また、メモリーに置く変数への代入が終わる前に、次の行で止まる。"""
+        self._move_marks_after_stores()
         numbers = {code.label: code.number for code in self.codes if code.label}
         first = 0                    # 分岐もラベルもない範囲の、最初の中間コード
         for i, code in enumerate(self.codes):
@@ -1464,6 +1467,22 @@ class Function:
                     for c in self.codes[i + 1:end]:
                         if self.addresses.get(c.key, self.after[max(found)]) <= max(found):
                             self.addresses[c.key] = self.after[max(found)]
+
+    def _move_marks_after_stores(self):
+        """変数の出てこない中間コードの所にある、その変数を読み書きする命令までを、変数の出てくる前の中間コードのものにする"""
+        places = [i for i, code in enumerate(self.codes) if code.key in self.addresses]
+        for offset, name in sorted(self.memory.items()):
+            here = next((i for i in reversed(places) if self.addresses[self.codes[i].key] <= offset), None)
+            for i in range(here if here is not None else -1, -1, -1):
+                code = self.codes[i]
+                if name in code.memory or code.label or code.targets:
+                    break
+            else:
+                continue
+            if i != here and name in code.memory:
+                for c in self.codes[i + 1:here + 1]:
+                    if c.key in self.addresses:
+                        self.addresses[c.key] = self.after[offset]
 
     def ranges(self):
         """中間コードごとの (先頭, 末尾の次)。命令がなければ、先頭 == 末尾の次"""
@@ -1789,14 +1808,20 @@ def read_functions(stem):
             m = re.match(r"\s+([0-9A-F]{6,8})\s", line)
             if m and func:
                 addr = int(m.group(1), 16)
-                start = addr if start is None else start
+                if start is None:
+                    start = addr
+                else:
+                    functions[func].after[last - start] = addr - start
+                last = addr
+                m = re.search(r"\t(?:ld\t(?:a, )?)\(#?(_\w+)", line)
+                if m:
+                    functions[func].memory[addr - start] = m.group(1)
                 for key in keys:
                     functions[func].addresses.setdefault(key, addr - start)
                 keys = []
                 m = re.search(r"\t(?:j[pr]\t(\w+, )?(?:(\d+)\$)?|ret(\t\w+)?$)", line.rstrip())
                 if m and m.group(2):
                     functions[func].jumps[addr - start] = int(m.group(2)) - 100
-                    functions[func].after[addr - start] = addr - start + (3 if "\tjp\t" in line else 2)
                 elif m:
                     functions[func].leaves[addr - start] = not (m.group(1) or m.group(3))
                 if re.search(r"\tjp\t_\w+$", line.rstrip()):

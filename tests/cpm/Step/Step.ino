@@ -483,6 +483,18 @@ int16_t gone(uint8_t n)
     return n + 1;
 }
 
+/* 代入の途中から、次の文の命令とまとめられる変数 */
+int16_t masked(uint8_t n)
+{
+    static int16_t z = 270;
+    int32_t i = 5;
+    z &= n;
+    i = 0;
+    int32_t *p = &i;
+    *p += n;
+    return z + i;
+}
+
 /* 値を入れていない変数を、自分に代入する */
 #pragma save
 #pragma disable_warning 84
@@ -557,6 +569,7 @@ void setup(void)
     report(climb(2));
     report(later(1));
     report(gone(5));
+    report(masked(12));
     report(self(6));
     report(mark(64));
     p_termcpm();

@@ -126,6 +126,7 @@ def _listing(path):
             code = re.search(r";ic:(\d+): \s*(?:proc _(\w+) )?", text)
             insn = re.match(r" +([0-9A-F]{6,8}) ([0-9A-F]{2})[0-9A-Fr ]* +\[", text)
             jump = re.search(r"\tj[pr]\t(?:\w+, )?(\d+)\$", text)
+            memory = re.search(r"\tld\t(?:a, )?\(#?(_\w+)", text)
             place = re.search(r";(.+):\d+: ", text)
             if code:
                 if code.group(2):
@@ -138,24 +139,37 @@ def _listing(path):
                 name, keys, texts = None, [], {}    # 次の関数が始まる
             elif insn and name:
                 found.setdefault((source, name), ([], texts))[0].append(
-                    [int(insn.group(1), 16), int(insn.group(2), 16), keys, jump and int(jump.group(1)) - 100])
+                    [int(insn.group(1), 16), int(insn.group(2), 16), keys, jump and int(jump.group(1)) - 100,
+                     memory and memory.group(1)])
                 keys = []
     for rows, texts in found.values():
         _settle(rows, texts)
-    return {key: [(addr - rows[0][0], op, keys) for addr, op, keys, _ in rows] for key, (rows, _) in found.items()}
+    return {key: [(row[0] - rows[0][0], row[1], row[2]) for row in rows] for key, (rows, _) in found.items()}
 
 
 def _settle(rows, texts):
-    """条件付きのジャンプの命令より前に書かれた、ジャンプの後の中間コードの番号を、ジャンプの次の命令に移す
+    """前の中間コードの命令が残っているのに書かれた中間コードの番号を、その命令の次の命令に移す
 
-    ジャンプの命令は、ジャンプするときも通るので、ジャンプしないときだけ実行する文の行にはならない。
-    rows は [位置, 最初のバイト, [番号], ジャンプ先のラベルの番号か None] のリスト、texts は {番号: 中間コード}。"""
+    - 条件付きのジャンプの命令。ジャンプするときも通るので、ジャンプしないときだけ実行する文の行にはならない。
+    - メモリーに置く変数を読み書きする命令。その変数の出てこない文の行にすると、代入が終わる前に、次の行で止まる。
+    rows は [位置, 最初のバイト, [番号], ジャンプ先のラベルの番号か None, 読み書きする変数の名前か None] のリスト、
+    texts は {番号: 中間コード}。"""
     def goto(key):
         return [int(n) for n in re.findall(r"goto \w+\(\$(\d+)\)", texts[key])]
 
     def cut(key):
         """分岐かラベル"""
         return bool(goto(key) or re.match(r"\s*(?:\w+\(\$\d+\) :|ret\b|jtab|eproc )", texts[key]))
+    for r, row in enumerate(rows):
+        before = [(q, key) for q in range(r + 1) for key in rows[q][2]]
+        since = next((i for i in range(len(before) - 1, -1, -1) if cut(before[i][1])), -1)
+        users = [i for i in range(max(since, 0), len(before))
+                 if row[4] and re.search(r"\b%s \[" % row[4], texts[before[i][1]])]
+        if users and users[-1] < len(before) - 1:
+            late = before[users[-1] + 1:]
+            for q, key in late:
+                rows[q][2] = [k for k in rows[q][2] if k != key]
+            rows[r + 1][2] = [key for _, key in late] + rows[r + 1][2]
     start = 0            # 直前の分岐かラベルの行
     for r in range(len(rows)):
         for key in list(rows[r][2]):

@@ -1180,8 +1180,10 @@ def step_state(s):
 
 
 def same_state(got, want):
-    """want の「名前=?」（まだ値を入れていない変数）には、どんな値でも合う"""
-    pattern = "".join(".*" if part == "?" else re.escape(part) for part in re.split(r"(?<==)(\?)(?=;|$)", want))
+    """want の「名前=?」（まだ値を入れていない変数）には、どんな値でも合う。「名前=値?」には、その値か - が合う"""
+    parts = re.split(r"(?<==)([^=;]*)\?(?=;|$)", want)
+    pattern = "".join(re.escape(part) if i % 2 == 0 else "(?:%s|-)" % re.escape(part) if part else ".*"
+                      for i, part in enumerate(parts))
     return re.fullmatch(pattern, got) is not None
 
 
