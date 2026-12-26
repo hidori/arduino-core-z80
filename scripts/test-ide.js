@@ -92,15 +92,17 @@ function run(command, args) {
   }
 }
 
-/** 動いている MAME のプロセス ID */
-function mames() {
+/** 動いている、名前が name のプログラムのプロセス ID */
+function programs(name) {
   if (WINDOWS) {
-    return run('tasklist', ['/FI', 'IMAGENAME eq mame.exe', '/NH', '/FO', 'CSV']).split('\n')
-      .filter(line => /^"mame/i.test(line)).map(line => line.split('","')[1]);
+    return run('tasklist', ['/FI', `IMAGENAME eq ${name}.exe`, '/NH', '/FO', 'CSV']).split('\n')
+      .filter(line => line.toLowerCase().startsWith(`"${name}.exe"`)).map(line => line.split('","')[1]);
   }
+  // Linux のプログラムの名前（comm）は、15 文字まで
   return run('ps', ['axo', 'pid,comm']).split('\n').map(line => line.trim().split(/\s+(.*)/))
-    .filter(([, name]) => /(^|\/)mame$/.test(name || '')).map(([pid]) => pid);
+    .filter(([, comm]) => comm && [name, name.slice(0, 15)].includes(path.basename(comm))).map(([pid]) => pid);
 }
+const mames = () => programs('mame');
 
 function killMames() {
   if (WINDOWS) run('taskkill', ['/F', '/IM', 'mame.exe']); else run('pkill', ['-9', '-x', 'mame']);
@@ -147,8 +149,10 @@ async function readPopups() {
     if (seen.has(popup)) continue;
     seen.add(popup);
     log('     表示：' + popup);
-    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない
-    const other = /downloads?\.arduino|AVR|built-?in|updates/i.test(popup) || killedUpload && /^Upload error/.test(popup);
+    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない。言語サーバーとの通信のエラーは、IDE が
+    // 言語サーバーを起動し直すときに出ることがある。言語サーバーが動いていることは、openSketch で確かめる
+    const other = /downloads?\.arduino|AVR|built-?in|updates|^Error communicating with the language server/i.test(popup)
+      || killedUpload && /^Upload error/.test(popup);
     if (/unexpectedly|failed|error/i.test(popup) && !other) errors.push(popup);
   }
 }
@@ -197,7 +201,10 @@ async function openTab(widget, tab) {
   await sleep(2500);
 }
 
-/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ */
+let opened = 0;
+
+/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ。
+ * ボードを選ぶと、ウィンドウごとに、補完などをする言語サーバーが起動する */
 async function openSketch(name) {
   await openTab('#arduino-sketchbook-widget', '#shell-tab-arduino-sketchbook-widget');
   await page.locator('#arduino-sketchbook-widget').getByText(name, { exact: true }).first().dblclick({ timeout: 20000 });
@@ -208,18 +215,22 @@ async function openSketch(name) {
   await until('ソースが表示される', async () => await page.locator('.monaco-editor .view-line').count() > 3, 60000);
   await sleep(8000);
   const board = '.arduino-boards-toolbar-item-container';
-  if (/Generic CP\/M/.test(await text(board))) return;
-  await page.locator(board).click({ timeout: 8000 });
-  await sleep(1000);
-  await page.getByText('Select other board and port').first().click({ timeout: 8000 });
-  await sleep(1500);
-  await page.keyboard.type('Generic CP');
-  await sleep(2500);
-  await page.locator('.dialogOverlay').getByText('Generic CP/M').first().click({ timeout: 8000 });
-  await sleep(500);
-  await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
-  await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
-  await sleep(3000);
+  if (!/Generic CP\/M/.test(await text(board))) {
+    await page.locator(board).click({ timeout: 8000 });
+    await sleep(1000);
+    await page.getByText('Select other board and port').first().click({ timeout: 8000 });
+    await sleep(1500);
+    await page.keyboard.type('Generic CP');
+    await sleep(2500);
+    await page.locator('.dialogOverlay').getByText('Generic CP/M').first().click({ timeout: 8000 });
+    await sleep(500);
+    await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
+    await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
+  }
+  opened++;
+  await sleep(10000);
+  const servers = programs('arduino-language-server').length;
+  if (servers < opened) throw new Error(`言語サーバーが動いていません（ウィンドウ ${opened}、言語サーバー ${servers}）`);
 }
 
 function checkOutput(all) {

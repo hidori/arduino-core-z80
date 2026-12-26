@@ -1,4 +1,4 @@
-name: ide-branch
+name: ideu
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ide
+  group: ideu
 
 defaults:
   run:
@@ -53,29 +53,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: [ubuntu-24.04]
     uses: ./.github/workflows/ide.yml
     with:
       os: ${{ matrix.os }}
-
-  ide-windows-1:
-    needs: package
-    uses: ./.github/workflows/ide.yml
-    with:
-      os: windows-2025
-
-  ide-windows-2:
-    needs: [package, ide-windows-1]
-    if: needs.ide-windows-1.outputs.tested == 'false'
-    uses: ./.github/workflows/ide.yml
-    with:
-      os: windows-2025
-
-  ide-windows-3:
-    needs: [package, ide-windows-2]
-    if: needs.ide-windows-2.outputs.tested == 'false'
-    uses: ./.github/workflows/ide.yml
-    with:
-      os: windows-2025
-      last: true
 
