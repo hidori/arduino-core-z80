@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import zipfile
 
@@ -159,6 +160,14 @@ def check_rom(source, work, env, rom_dir):
         dest, tmp = os.path.join(work, "roms"), os.path.join(work, "tmp")
         os.makedirs(tmp)
         env = dict(env, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
+        if sys.platform == "darwin":
+            # macOS の mktemp は、TMPDIR を使わない
+            programs = os.path.join(work, "bin")
+            os.mkdir(programs)
+            with open(os.path.join(programs, "mktemp"), "w") as f:
+                f.write('#!/bin/sh\nexec /usr/bin/mktemp "$@" "$TMPDIR/tmp.XXXXXX"\n')
+            os.chmod(f.name, 0o755)
+            env["PATH"] = programs + os.pathsep + env["PATH"]
 
         def fetch(want):
             code, output = run(tools, "fetch-rc2014", [dest], env)

@@ -17,6 +17,9 @@ SDCC・MAME・GDB・Python 3 は、Core と一緒にインストールされる 
   scripts/test-package.py --work <ディレクトリ> --url <インデックスの URL> public
       公開したインデックスからインストールして確かめる。post_install を実行せず、最初のビルドのときに
       ツールがダウンロードされることも確かめる（CLI は、端末につながっていないと post_install を実行しない）。
+  scripts/test-package.py --work <ディレクトリ> --files <ディレクトリ> serve
+      install と同じインデックスとアーカイブを配り、その URL を表示する。標準入力が閉じると終わる
+      （scripts/test-ide.js が使う）。
 
 確かめること：
   - 書き込めないフォルダで実行しても、エラーを表示しないこと（全ユーザー用にインストールした Windows の

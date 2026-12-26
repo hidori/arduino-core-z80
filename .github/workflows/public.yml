@@ -1,0 +1,81 @@
+name: public
+on: { push: { branches: [claude/project-thread-swcpj3] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env:
+  URL: https://raw.githubusercontent.com/hidori/arduino-core-z80/claude/project-thread-swcpj3/ci/pkg-b49fd4305b/package_z80core_index.json
+  REL: https://github.com/hidori/arduino-core-z80/releases/download/boards-manager/package_z80core_index.json
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libegl1 libgl1-mesa-dri
+          # 音の出る装置がないので、音を捨てる装置を使う（ALSA の設定）
+          printf 'pcm.!default { type null }\nctl.!default { type null }\n' >~/.asoundrc
+      - name: install from the published index
+        if: runner.os != 'Windows'
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
+          $python scripts/test-package.py --work "$RUNNER_TEMP/test" --window \
+            --url "$URL" public
+      - name: install from the published index (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: >-
+          python scripts/test-package.py --work "$env:RUNNER_TEMP/test" --window
+          --url "$env:URL" public
+      - if: always()
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/show.py "$RUNNER_TEMP/test/artifacts"
+
+  released:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Windows で、スクリプトの改行が変わらないようにする
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libegl1 libgl1-mesa-dri
+          # 音の出る装置がないので、音を捨てる装置を使う（ALSA の設定）
+          printf 'pcm.!default { type null }\nctl.!default { type null }\n' >~/.asoundrc
+      - name: install from the published index
+        if: runner.os != 'Windows'
+        run: |
+          python=python3
+          [ "$RUNNER_OS" != Linux ] || python="xvfb-run -a python3"
+          $python ci/released.py "$RUNNER_TEMP/test" "$REL"
+      - name: install from the published index (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: >-
+          python ci/released.py "$env:RUNNER_TEMP/test" "$env:REL"
+      - if: always()
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/show.py "$RUNNER_TEMP/test/artifacts"

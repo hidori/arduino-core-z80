@@ -113,7 +113,9 @@ jobs:
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node scripts/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
+      # IDE と MAME の画面と、IDE のログ（ROM とディスクイメージは入らない）
       - if: always() && steps.cpu.outputs.tested == 'true'
-        run: |
-          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
-          PYTHONUTF8=1 $python ci/img.py "$RUNNER_TEMP/ide-test/out"
+        uses: actions/upload-artifact@v7
+        with:
+          name: log-ide-${{ inputs.os }}
+          path: ${{ runner.temp }}/ide-test/out
