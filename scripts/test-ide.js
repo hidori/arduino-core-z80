@@ -98,9 +98,9 @@ function programs(name) {
     return run('tasklist', ['/FI', `IMAGENAME eq ${name}.exe`, '/NH', '/FO', 'CSV']).split('\n')
       .filter(line => line.toLowerCase().startsWith(`"${name}.exe"`)).map(line => line.split('","')[1]);
   }
-  // Linux のプログラムの名前（comm）は、15 文字まで
+  // Linux のプログラムの名前（comm）は 15 文字までで、clangd は自分の名前を clangd.main に変える
   return run('ps', ['axo', 'pid,comm']).split('\n').map(line => line.trim().split(/\s+(.*)/))
-    .filter(([, comm]) => comm && [name, name.slice(0, 15)].includes(path.basename(comm))).map(([pid]) => pid);
+    .filter(([, comm]) => comm && [name, name.slice(0, 15), name + '.main'].includes(path.basename(comm))).map(([pid]) => pid);
 }
 const mames = () => programs('mame');
 
@@ -149,8 +149,8 @@ async function readPopups() {
     if (seen.has(popup)) continue;
     seen.add(popup);
     log('     表示：' + popup);
-    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない。言語サーバーとの通信のエラーは、IDE が
-    // 言語サーバーを起動し直すときに出ることがある。言語サーバーが動いていることは、openSketch で確かめる
+    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない。言語サーバーとの通信のエラーは、起動に
+    // 失敗したとき（sketchItems を参照）などに出る。言語サーバーが動くことは、languageServer で確かめる
     const other = /downloads?\.arduino|AVR|built-?in|updates|^Error communicating with the language server/i.test(popup)
       || killedUpload && /^Upload error/.test(popup);
     if (/unexpectedly|failed|error/i.test(popup) && !other) errors.push(popup);
@@ -201,10 +201,14 @@ async function openTab(widget, tab) {
   await sleep(2500);
 }
 
-let opened = 0;
+/** 補完などをする言語サーバーが動く。言語サーバーは、ウィンドウごとに起動し、スケッチをビルドできたら clangd を起動する */
+async function languageServer(before) {
+  await until('スケッチの補完などをする clangd が起動する', async () => programs('clangd').length > before, 120000);
+  await sleep(5000);
+  if (programs('clangd').length <= before) throw new Error('スケッチの補完などをする clangd が終わりました');
+}
 
-/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ。
- * ボードを選ぶと、ウィンドウごとに、補完などをする言語サーバーが起動する */
+/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ */
 async function openSketch(name) {
   await openTab('#arduino-sketchbook-widget', '#shell-tab-arduino-sketchbook-widget');
   await page.locator('#arduino-sketchbook-widget').getByText(name, { exact: true }).first().dblclick({ timeout: 20000 });
@@ -227,10 +231,7 @@ async function openSketch(name) {
     await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
     await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
   }
-  opened++;
-  await sleep(10000);
-  const servers = programs('arduino-language-server').length;
-  if (servers < opened) throw new Error(`言語サーバーが動いていません（ウィンドウ ${opened}、言語サーバー ${servers}）`);
+  await sleep(5000);
 }
 
 function checkOutput(all) {
@@ -444,13 +445,29 @@ async function sketchItems() {
     return shown.join('、');
   });
   await item('停止すると、MAME が終わる', stop);
-  await required('StdLib を開いて、ボードを選ぶ', () => openSketch('StdLib'));
+  // どの Core でも、インストールした後に IDE を起動し直すまでは、言語サーバーは起動に失敗する（IDE の不具合）
+  await required('IDE を起動し直すと、スケッチの補完も使える', async () => {
+    const ide = app.process();
+    await Promise.race([app.close().catch(() => { }), sleep(15000)]);
+    await until('IDE が終わる', async () => ide.exitCode !== null || ide.signalCode, 15000);
+    await launch();
+    await languageServer(0);
+  });
+  await required('StdLib を開いて、ボードを選ぶ', async () => {
+    const before = programs('clangd').length;
+    await openSketch('StdLib');
+    await languageServer(before);
+  });
   await item('StdLib を検証する', verify);
   await item('StdLib を書き込む', () => upload('StdLib'));
 }
 
 async function debugItems() {
-  await required('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
+  await required('Debug を開いて、ボードを選ぶ', async () => {
+    const before = programs('clangd').length;
+    await openSketch('Debug');
+    await languageServer(before);
+  });
   await item('Debug を検証する', verify);
   await item('デバッグを開始すると、ブレークポイントで止まる', async () => {
     await breakpoint(19);
