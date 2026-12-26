@@ -372,12 +372,25 @@ class Tester:
             cmd[2:2] = ["--build-property", "compiler.path=" + self.sdcc_dir()]
             # PATH の SDCC でビルドした Core を使わない
             env = dict(env, ARDUINO_BUILD_CACHE_PATH=os.path.join(self.work, "cache", "sdcc"))
-        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
-                           cwd=os.path.join(out, "cwd"))
-        output = r.stdout.decode("utf-8", "replace")
-        with open(os.path.join(out, "test.log"), "w", encoding="utf-8") as f:
+        log = os.path.join(out, "test.log")
+        # 最初のビルドは、ツールの取得が終わるまで待つ
+        limit = 300 if os.path.isdir(os.path.join(ROOT, "z80", "tools", "deps")) else 3600
+        with open(log, "wb") as f:
+            p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, env=env, cwd=os.path.join(out, "cwd"))
+            try:
+                ok = p.wait(limit) == 0
+            except BaseException as e:
+                debugcheck.kill_tree(p.pid)  # arduino-cli だけを終わらせると、SDCC などが残る
+                p.wait()
+                if not isinstance(e, subprocess.TimeoutExpired):
+                    raise
+                ok = False
+                f.write(("\n%d 秒たっても終わらないので、止めました\n" % limit).encode("utf-8"))
+        with open(log, "r+", encoding="utf-8", errors="replace", newline="") as f:
+            output = f.read()
+            f.seek(0)
             f.write("$ %s\n%s" % (" ".join(shlex.quote(c) for c in cmd), output))
-        return r.returncode == 0, output
+        return ok, output
 
     def check_build(self, sketch):
         ok, output = self.compile(sketch.path, sketch.out)

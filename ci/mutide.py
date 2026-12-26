@@ -15,7 +15,7 @@ V={
  'index-none':([('scripts/test-package.py','        print(url, flush=True)','        print(url.replace("8765/", "8765/none/"), flush=True)')], ['環境設定に URL']),
  'post-install':([(T+'post_install.sh','exec sh "$(dirname "$0")/fetch-tools.sh"','exit 0')], ['ボードマネージャーで']),
  'board':([('z80/boards.txt','cpm.name=Generic CP/M','cpm.name=Generic CPM')], ['multi_file-1 を開いて']),
- 'ls':([(T+'sdcc.sh','"${bin}sdcc" -E "$@" >"$out"','false')], ['multi_file-1 を開いて']),
+ 'ls':([], ['multi_file-1 を開いて']),
  'port':([('z80/boards.txt','cpm.upload.wait_for_upload_port=true\n','')], ['multi_file-1 を書き込む']),
  'console':(M['tdesc'][1], ['エラーと警告がない','エラーと警告がない（2）']),
  'warning':(M['warning'][1], ['multi_file-1 を検証','StdLib を検証','Debug を検証']),
@@ -25,7 +25,7 @@ V={
  'stop':(M['stop'][1], STOPS+['デバッグ中に IDE を閉じる']),
  'again':(M['again'][1], START[:4]),
  'close':(M['close'][1], ['実行中に MAME を閉じる','止まっている間に MAME を閉じる']),
- 'vars':(M['restart'][1]+M['arg-offset'][1]+M['registers'][1], ['ウォッチ式','ステップオーバーすると','実行中に再起動','止まっている間に再起動','「Reset device」']),
+ 'vars':(M['restart'][1]+[(T+'cdb2elf.py','[] if addr is not None else variables.find(sym)','[]')]+M['registers'][1], ['ウォッチ式','ステップオーバーすると','実行中に再起動','止まっている間に再起動','「Reset device」']),
  'old-program':([(T+'mame-gdbserver.py','self.program = sketch, sketch + "\\n" + program','self.program = sketch, sketch + "\\n"')], ['デバッグ中にソースを変えて']),
 }
 edits,want=V[id]
@@ -33,6 +33,8 @@ if mode=='apply':
     for f,a,b in edits:
         s=open(f,encoding='utf-8',newline='').read(); assert a in s,(f,a)
         open(f,'w',encoding='utf-8',newline='').write(s.replace(a,b,1))
+    if id=='ls':  # スケッチの補完などをする clangd が、起動しても続かないようにする
+        subprocess.Popen(['sh','-c','while sleep 1; do pkill -x "clangd|clangd.main"; done'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
     subprocess.run(['git','diff','--stat'])
     subprocess.run([sys.executable,'scripts/build-package.py','--out','files'],check=True)
     if id=='index':

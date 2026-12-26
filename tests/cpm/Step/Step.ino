@@ -361,6 +361,150 @@ int16_t element(uint32_t i, int32_t n)
     return list[4];
 }
 
+/* 引数や、別のブロックの変数と、同じ名前の static 変数 */
+int32_t tally(uint8_t step, uint8_t n)
+{
+    int32_t sum = step;
+    for (uint8_t i = 0; i < 2; i++) {
+        static int16_t n = 100;
+        n += step;
+        sum += n;
+        report(sum);
+    }
+    result = n * step;
+    return sum - n;
+}
+
+/* 同じ名前の変数が、並んだブロックにある。文の後の宣言と、命令のないブロックもある */
+int16_t nested(int16_t n)
+{
+    int16_t sum = 0;
+    for (uint8_t i = 0; i < 2; i++) {
+        int16_t t = n * i;
+        sum += t;
+        report(sum);
+    }
+    for (int16_t i = 10; i < 12; i++) {
+        int16_t t = i - n;
+        sum -= t;
+        report(sum);
+    }
+    if (n < 0) {
+        char t[4] = "neg";
+        report(t[0]);
+    }
+    int16_t twice = sum * 2;
+    {
+        uint8_t i = 0;
+        for (i = 0; i < 2; i++) {
+            int16_t t = twice + i;
+            report(t);
+        }
+    }
+    return sum + twice;
+}
+
+/* 関数に渡した後にも使う変数。通らない分岐がある */
+int16_t both(int16_t a, int16_t b)
+{
+    int16_t sum = a + b;
+    int16_t diff = a - b;
+    report(sum);
+    report(diff);
+    if (sum < diff)
+        result = a;
+    else if (diff == b)
+        result = b;
+    else
+        result = sum;
+    return sum * 2 + diff;
+}
+
+/* 通らないコードには、命令がない */
+#pragma save
+#pragma disable_warning 126
+int16_t early(int16_t n)
+{
+    result = n;
+    if (sizeof(n) == 4) {
+        while (n--) {
+            uint8_t t = n;
+            result += t;
+        }
+        return 0;
+    }
+    return n + 1;
+}
+#pragma restore
+
+/* ループの条件を調べる命令と、ループの中の最初の文の命令がまとめられる */
+uint8_t climb(uint8_t n)
+{
+    uint8_t i = 0;
+    while (i < 3) {
+        result = i * 10;
+        i++;
+    }
+    return i + n;
+}
+
+/* 文の後で宣言した変数 */
+int16_t later(uint8_t n)
+{
+    int16_t sum = 0;
+    for (uint8_t i = 0; i < 2; i++) {
+        if (n == i) {
+            result = i;
+            uint16_t x = 11580;
+            uint8_t list[3] = {n, 5, 7};
+        }
+        uint16_t d[2] = {10, 20};
+        if ((int32_t)d[0] == 16862L) {
+            if (n > d[0])
+                d[1] = n;
+        } else {
+            sum += n < i ? i : d[1];
+        }
+    }
+    return sum;
+}
+
+/* 実行しないので、コードのないブロックの変数 */
+int16_t gone(uint8_t n)
+{
+    if (sizeof(n) == 2) {
+        uint8_t list[2] = {1, 2};
+        result = list[n];
+    } else {
+        if (n > 3) {
+            result = n;
+        }
+    }
+    return n + 1;
+}
+
+/* 値を入れていない変数を、自分に代入する */
+#pragma save
+#pragma disable_warning 84
+uint8_t self(uint8_t n)
+{
+    uint8_t t;
+    uint8_t k = t;
+    t = k;
+    result = n;
+    return n;
+}
+#pragma restore
+
+/* 続けて書いた |（1 つの計算にまとめられる） */
+uint8_t mark(uint8_t n)
+{
+    uint8_t m = self(n) | 9;
+    m |= 3;
+    result = m;
+    return m;
+}
+
 void setup(void)
 {
     item_t it = {0, 0, {0, 0}, ""};
@@ -406,6 +550,15 @@ void setup(void)
     report(wide_result);
     report(half(344541L, 77777L));
     report(element(344541L, 77777L));
+    report(tally(5, 3));
+    report(nested(4));
+    report(both(30, 10));
+    report(early(8));
+    report(climb(2));
+    report(later(1));
+    report(gone(5));
+    report(self(6));
+    report(mark(64));
     p_termcpm();
 }
 

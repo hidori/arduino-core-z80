@@ -1,14 +1,14 @@
 """デバッグ（IDE の「デバッグを開始」）の確認。scripts/test-cpm.py から使う。
 
 1. check_lines：ビルドした .elf の行の対応を確かめる。
-   SDCC が .asm の行ラベル（C$<ファイル>$<行>$...）から作る行の記録（.cdb）と、
-   GDB の行表を突き合わせる（cdb2elf.py とは別に .cdb を読む）。
+   SDCC のアセンブラのリスト（.lst）にある中間コードと命令のアドレス、最適化の前の中間コード（.dumpraw1）にある
+   ソースの行を、GDB の答えと突き合わせる（cdb2elf.py とは別に読む）。
    - 行表の構造：別のファイルの行の範囲が重ならないこと、関数の先頭から最後の命令まで
-     その関数のファイルの行があること、関数の外のアドレスに行がないこと。
+     その関数のファイルの行があること、関数の外のアドレスに行がないこと、別の関数の行がないこと。
      （範囲が重なると、GDB が表示する行が実行ごとに変わるため、GDB の答えだけでは確かめない。）
-   - アドレス → 行：同じアドレスに複数の行があるときは、関数の最初の行（関数名か { の行）と
-     最後の行（}）ではない行を表示すること。そういう行がなければ、最初の行を表示すること。
-   - 行 → アドレス：行の記録のアドレスになること。
+   - アドレス → 行：命令を出した中間コードの行であること。最適化で、分岐やラベルを越えて移った中間コードと、
+     最適化で加わった中間コードの命令は、その前後にある文の行であること。
+   - 行 → アドレス：文の命令があれば（ほかの文の命令とまとめられていても）、ブレークポイントを置けること。
    - スケッチの .ino の行の記録があること（記録が 1 つもないと、上の確認は何も調べずに終わるため）。
 
 2. DebugSession：cortex-debug 1.5.1 と同じ形でデバッグを動かす。
@@ -21,7 +21,6 @@
 """
 
 import glob
-import itertools
 import json
 import os
 import queue
@@ -49,7 +48,7 @@ class DebugError(Exception):
 
 
 def _read_debug_info(build):
-    """.cdb から行の記録・関数の範囲・命令のアドレス、.cdb と .adb から関数の一覧を読む"""
+    """.cdb から行の記録（ファイル, 行, アドレス）・関数の範囲・命令のアドレス、.cdb と .adb から関数の一覧を読む"""
     cdb = glob.glob(os.path.join(build, "*.ino.cdb"))[0]
     recs, starts, ends, insns, funcs = [], {}, {}, [], set()
     with open(cdb, encoding="utf-8", errors="replace") as f:
@@ -78,129 +77,148 @@ def _read_debug_info(build):
                 if m:
                     funcs.add(m.group(1))
     starts = {k: v for k, v in starts.items() if k in funcs}
-    # .cdb には、同じ行の命令が離れた所にあると、最後の 1 つしかない。アセンブラのリスト（.rst）には、すべてある
-    late, wrong, moved = {}, {}, []
-    for rst in glob.glob(os.path.join(build, "**", "*.rst"), recursive=True):
-        late.update(_late_calls(rst))
-        recs += _listed_lines(rst, wrong, moved)
-    recs = [(f, late.get((f, line, addr), addr), line) for f, line, addr in recs]
-    recs = [(f, wrong.get((f, line, addr), line), addr) for f, addr, line in dict.fromkeys(recs)]
-    return recs, moved, starts, ends, insns
+    return list(dict.fromkeys(recs)), starts, ends, insns
+
+
+class _Code:
+    """中間コード 1 つ：番号・行・文字列・ラベルの名前・進む先のラベル"""
+
+    def __init__(self, key, line, text):
+        self.key, self.line, self.text = key, line, text.strip()
+        m = re.match(r"(\w+)\(\$\d+\) :", self.text)
+        self.label = m and m.group(1)
+        self.targets = re.findall(r"goto (\w+)", text) + re.findall(r"; (\w+)", text if "jtab" in text else "")
+        self.leaves = re.match(r"goto |jtab|ret\b|eproc ", self.text) is not None
 
 
 def _codes(path):
-    """中間コードのダンプの、関数ごとの、中間コードの番号と行：{関数: {番号: 行}}（ダンプにある順）"""
-    found, func = {}, None
+    """中間コードのダンプの、関数ごとの中間コード（ソースでの順）：{関数: {番号: _Code}}
+
+    ダンプは基本ブロックごとで、関数の中では実行する順（df）、通らないブロック（df が 0）は関数の先頭より前にある。"""
+    parts, last, block = [], None, 0
     with open(path, encoding="utf-8", errors="replace") as f:
         for text in f:
-            m = re.match(r".*?\(l(\d+):s\d+:k(\d+):[^)]*\)\s+(?:proc _(\w+) \[)?", text)
-            if m and (m.group(3) or m.group(2) == "0"):
-                func = m.group(3)
-            if m and func:
-                found.setdefault(func, {}).setdefault(int(m.group(2)), int(m.group(1)))
-    return found
-
-
-def _listed_lines(rst, wrong, moved):
-    """アセンブラのリストにある、行の印：[(ファイル, 行, アドレス)]
-
-    SDCC が誤った行を付けている所は、正しい行を wrong と moved に入れる。
-    - 最適化で加わった中間コードに、前後のどの文とも違う行が付いている：後の文の行にする
-      （wrong：{(ファイル, 行, アドレス): 正しい行}）
-    - ループの先頭に戻る jr に、ループの後の行が付いている（while の終わりが、条件付きの ret や jp になり、ループの後の
-      命令がないとき）：jr は、goto の行にする。ループの後の行は、その条件付きの命令にある
-      （moved：[(ファイル, 行, {アドレス})]）"""
-    stem = os.path.splitext(rst)[0]
-    if not os.path.exists(stem + ".dumprassgn"):
-        return []
-    raws, finals = _codes(stem + ".dumpraw1"), _codes(stem + ".dumprassgn")
-    functions = []          # 関数ごとの (名前, [(種類, 値...)])
-    with open(rst, encoding="utf-8", errors="replace") as f:
-        for text in f:
-            code = re.search(r";ic:(\d+): (.*)", text)
-            label = re.search(r"\tC\$([^$\s]+)\$(\d+)\$\S+\t= \.", text)
-            insn = re.match(r" +([0-9A-F]{6,8}) ([0-9A-F]{2})[0-9A-F ]* +\[", text)
-            if code:
-                name = re.match(r"\s*proc _(\w+) \[", code.group(2))
-                if name:
-                    functions.append((name.group(1), []))
-                if functions:
-                    functions[-1][1].append(("code", int(code.group(1)), code.group(2).strip()))
-            elif label and functions:
-                functions[-1][1].append(("line", label.group(1), int(label.group(2))))
-            elif insn and functions:
-                functions[-1][1].append(("insn", int(insn.group(1), 16), insn.group(2)))
-    found = []
-    for name, items in functions:
-        raw, final = raws.get(name, {}), finals.get(name, {})
-        order = {key: i for i, key in enumerate(raw)}
-        branches = {}       # ラベル → そこに進む、条件付きの中間コードの命令のアドレス
-        for i, item in enumerate(items):
-            if item[0] == "code" and not item[2].startswith("goto"):
-                for target in re.findall(r"goto (\w+\(\$\d+\))", item[2]):
-                    after = itertools.takewhile(lambda x: x[0] != "code", items[i + 1:])
-                    branches.setdefault(target, set()).update(x[1] for x in after if x[0] == "insn")
-        for i, item in enumerate(items):
-            if item[0] != "line":
-                continue
-            insn = next((x for x in items[i:] if x[0] == "insn"), None)
-            if insn is None:
-                continue
-            fname, line, addr = item[1], item[2], insn[1]
-            found.append((fname, line, addr))
-            # 前の命令の後の中間コード
-            before = list(itertools.takewhile(lambda x: x[0] != "insn", reversed(items[:i])))[::-1]
-            jump = next((k for k, x in enumerate(before) if x[0] == "code" and x[2].startswith("goto")), None)
-            if jump is not None and insn[2] in ("18", "C3"):
-                places = [branches[x[2][:-2]] for x in before[jump:] if x[0] == "code" and x[2][:-2] in branches]
-                if places:
-                    wrong[fname, line, addr] = final[before[jump][1]]
-                    moved.append((fname, line, set().union(*places)))
-                    continue
-            keys = [x[1] for x in items[i:] if x[0] == "code"]
-            if keys and keys[0] not in raw:
-                after = next((order[k] for k in keys if k in raw), None)
-                past = next((order[x[1]] for x in reversed(items[:i]) if x[0] == "code" and x[1] in raw), after)
-                lines = list(raw.values())
-                if after is not None and line not in lines[min(past, after):max(past, after) + 1]:
-                    wrong[fname, line, addr] = lines[after]
-    return found
-
-
-def _late_calls(rst):
-    """掛け算などの、標準ライブラリの関数の呼び出し：{(ファイル, 行, 先頭): 末尾の次}
-
-    SDCC は、この呼び出しを次の行に数えるが、GDB には、引数を渡す命令と同じ行と表示させる（cdb2elf.py）。
-    アセンブラのリスト（.rst）では、引数を渡す中間コード（send・push）と、呼び出す中間コード（call）の間に、
-    次の行の印（C$ で始まるラベル）がある。"""
+            m = re.match(r"Basic Block .* \(df:(\d+) bb:(\d+) ", text)
+            if m:
+                order, block = int(m.group(1)), int(m.group(2))
+                if last is None or order < last or order == last != 0:
+                    parts.append([])
+                last = order
+            m = re.match(r".*?\(l(\d+):s\d+:k(\d+):[^)]*\)\s+(.*)", text)
+            if m and parts:
+                parts[-1].append((block, _Code(int(m.group(2)), int(m.group(1)), m.group(3))))
     found = {}
-    sends = False             # 直前の中間コードが、引数を渡すもの
-    mark = None               # その後にある、次の行の印：(ファイル, 行)
-    call = begin = None       # 呼び出しの行と、先頭のアドレス
-    ended = None              # 次の命令のアドレスが、終わりになるもの
-    with open(rst, encoding="utf-8", errors="replace") as f:
-        for text in f:
-            code = text.partition(";ic:")[2]
-            label = re.search(r"\tC\$([^$\s]+)\$(\d+)\$\S+\t= \.", text)
-            insn = re.match(r" +([0-9A-F]{6,8}) [0-9A-F]{2}", text)
-            if code:
-                if begin is not None:
-                    ended = call + (begin,)
-                call = mark if re.search(r"(?:\t| = )call ", code) else None
-                sends = re.match(r"\d+: \t(?:send|push) ", code) is not None
-                mark = begin = None
-            elif label:
-                mark = (label.group(1), int(label.group(2))) if sends else None
-            elif insn:
-                addr = int(insn.group(1), 16)
-                if ended:
-                    found[ended] = addr
-                    ended = None
-                if call and begin is None:
-                    begin = addr
+    for part in parts:
+        codes = [code for _, code in sorted(part, key=lambda x: x[0])]
+        name = next((re.match(r"proc _(\w+)", c.text).group(1) for c in codes if c.text.startswith("proc ")), None)
+        if name:
+            found.setdefault(name, {}).update((c.key, c) for c in codes)
     return found
 
 
+def _listing(path):
+    """アセンブラのリスト（.lst）の関数：{(ファイル, 関数): [(関数の先頭からの位置, 最初のバイト, [番号])]}
+
+    番号は、その命令の直前にある中間コードのもの。"""
+    found, texts, source, name, keys = {}, {}, None, None, []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for text in f:
+            code = re.search(r";ic:(\d+): \s*(?:proc _(\w+) )?", text)
+            insn = re.match(r" +([0-9A-F]{6,8}) ([0-9A-F]{2})[0-9A-Fr ]* +\[", text)
+            jump = re.search(r"\tj[pr]\t(?:\w+, )?(\d+)\$", text)
+            place = re.search(r";(.+):\d+: ", text)
+            if code:
+                if code.group(2):
+                    name = code.group(2)
+                keys.append(int(code.group(1)))
+                texts[keys[-1]] = text[code.end():]
+            elif place:
+                source = re.split(r"[/\\]", place.group(1))[-1]
+            elif re.search(r"\t(?:G|F[^$\s]+)\$\w+\$0\$0\t= \.", text):
+                name, keys, texts = None, [], {}    # 次の関数が始まる
+            elif insn and name:
+                found.setdefault((source, name), ([], texts))[0].append(
+                    [int(insn.group(1), 16), int(insn.group(2), 16), keys, jump and int(jump.group(1)) - 100])
+                keys = []
+    for rows, texts in found.values():
+        _settle(rows, texts)
+    return {key: [(addr - rows[0][0], op, keys) for addr, op, keys, _ in rows] for key, (rows, _) in found.items()}
+
+
+def _settle(rows, texts):
+    """条件付きのジャンプの命令より前に書かれた、ジャンプの後の中間コードの番号を、ジャンプの次の命令に移す
+
+    ジャンプの命令は、ジャンプするときも通るので、ジャンプしないときだけ実行する文の行にはならない。
+    rows は [位置, 最初のバイト, [番号], ジャンプ先のラベルの番号か None] のリスト、texts は {番号: 中間コード}。"""
+    def goto(key):
+        return [int(n) for n in re.findall(r"goto \w+\(\$(\d+)\)", texts[key])]
+
+    def cut(key):
+        """分岐かラベル"""
+        return bool(goto(key) or re.match(r"\s*(?:\w+\(\$\d+\) :|ret\b|jtab|eproc )", texts[key]))
+    start = 0            # 直前の分岐かラベルの行
+    for r in range(len(rows)):
+        for key in list(rows[r][2]):
+            if re.match(r"\s*if ", texts[key]) and key in rows[r][2]:
+                target = goto(key)[0]
+                later = rows[r][2][rows[r][2].index(key) + 1:]
+                t = r
+                while t < len(rows) - 1 and rows[t][3] != target and not any(cut(k) for k in later + rows[t + 1][2]):
+                    t += 1
+                    later = later + rows[t][2]
+                after = next((k for k in rows[t + 1][2] if cut(k)), None) if t + 1 < len(rows) else None
+                if later and rows[t][3] == target and not any(cut(k) for k in later) \
+                        and not any(row[3] == target for row in rows[start:r]) \
+                        and not (after is not None and target in goto(after)):
+                    for row in rows[r:t + 1]:
+                        row[2] = [k for k in row[2] if k not in later]
+                    rows[t + 1][2] = later + rows[t + 1][2]
+            if cut(key):
+                start = r
+
+
+def _expected_lines(raw, insns):
+    """関数 1 つの、{関数の先頭からの位置: 表示してよい行の集合} と、ブレークポイントを置けるはずの行の集合
+
+    raw は最適化の前の中間コード、insns は _listing の結果。"""
+    order = {key: i for i, key in enumerate(raw)}
+    codes = list(raw.values())
+    entered = {target for code in codes for target in code.targets}
+
+    def branches(code):
+        return code.label in entered or bool(code.targets) or code.leaves
+    listed = [key for _, _, keys in insns for key in keys]
+    control = [(i, order[key]) for i, key in enumerate(listed) if key in raw and branches(raw[key])]
+
+    def between(i):
+        """i 番目の中間コードの前後の、分岐かラベル（raw での番号）"""
+        return (next((d for j, d in reversed(control) if j < i), -1),
+                next((d for j, d in control if j > i), len(codes)))
+    placed = set()
+    for i, key in enumerate(listed):
+        low, high = between(i)
+        if key in raw and (branches(raw[key]) or low <= order[key] <= high):
+            placed.add(key)
+    expected, position = {}, 0
+    for addr, op, keys in insns:
+        position += len(keys)
+        if not keys:
+            continue
+        last = keys[-1]
+        jump = next((key for key in keys if key in raw and raw[key].text.startswith("goto ")), None)
+        if jump is not None and op in (0x18, 0xC3) and last != jump:
+            # ループの終わりの、ループの後の行とまとめられた jr
+            # 終わらないループでは、} の行（ループが 1 行のとき、ここで止まれないと、ステップが終わらない）
+            after = codes[order[jump] + 1:order.get(last, order[jump]) + 1]
+            expected[addr] = {raw[jump if any(code.label in entered for code in after) else last].line}
+        elif last in placed and not raw[last].leaves and not raw[last].label:
+            expected[addr] = {raw[last].line}
+        else:
+            # 移ったか、加わった中間コード、関数の終わり：前後の、その場所にある中間コードの間の文
+            low = next((order[key] for key in reversed(listed[:position - 1]) if key in placed), 0)
+            high = next((order[key] for key in listed[position - (last in placed):] if key in placed), len(codes) - 1)
+            expected[addr] = {code.line for code in codes[min(low, high):max(low, high) + 1]}
+    return expected, {raw[key].line for key in placed if not raw[key].label}
 
 
 def _function_ranges(starts, ends, insns):
@@ -211,16 +229,16 @@ def _function_ranges(starts, ends, insns):
     ranges = {}
     for i, (name, start) in enumerate(ordered):
         if name in ends:
-            ranges[name] = (start, ends[name], True)
+            ranges[name] = (start, ends[name])
         else:
             limit = ordered[i + 1][1] if i + 1 < len(ordered) else 0x10000
             ranges[name] = (start, max([a for a, module in insns if start <= a < limit and
-                                         module == modules.get(start)] + [start]), False)
+                                         module == modules.get(start)] + [start]))
     return ranges
 
 
 def _function_at(addr, ranges):
-    for name, (start, last, _) in ranges.items():
+    for name, (start, last) in ranges.items():
         if start <= addr <= last:
             return name
     return None
@@ -273,12 +291,11 @@ def _line_table(gdb, elf):
 def check_lines(gdb, build):
     """行の対応のずれを、説明の文字列のリストで返す（空ならずれなし）"""
     elf = glob.glob(os.path.join(build, "*.ino.elf"))[0]
-    recs, moved, starts, ends, insns = _read_debug_info(build)
+    recs, starts, ends, insns = _read_debug_info(build)
     # SDCC は、.cdb のファイル名の英数字と . 以外を _ に変えるため、GDB の行表のファイル名に戻す
     table = _line_table(gdb, elf)
     names = {re.sub(r"[^A-Za-z0-9.]", "_", row[0]): row[0] for row in table}
     recs = [(names.get(f, f), line, addr) for f, line, addr in recs]
-    moved = [(names.get(f, f), line, places) for f, line, places in moved]
     ranges = _function_ranges(starts, ends, insns)
     problems = []
 
@@ -310,8 +327,8 @@ def check_lines(gdb, build):
         name = _function_at(start, ranges)
         if name is None or func_file.get(name) != fname:
             problems.append("関数の外に行がある：%s:%d（0x%x）" % (fname, line, start))
-    for name, (start, last, has_end) in sorted(ranges.items(), key=lambda x: x[1][0]):
-        if not has_end or name not in func_file:
+    for name, (start, last) in sorted(ranges.items(), key=lambda x: x[1][0]):
+        if name not in func_file:
             continue
         fname = func_file[name]
         missing = [a for a in range(start, last + 1)
@@ -321,46 +338,35 @@ def check_lines(gdb, build):
                             % (name, fname, missing[0], len(missing)))
 
     # アドレス → 行、行 → アドレス
-    lines_of = {}
-    for name, fname, line, addr in valid:
-        lines_of.setdefault(name, set()).add(line)
-    for fname, line, places in moved:
-        lines_of.setdefault(_function_at(min(places), ranges), set()).add(line)
-    at_addr = {}
-    for name, fname, line, addr in valid:
-        at_addr.setdefault((name, fname, addr), set()).add(line)
-    commands, expects = [], []
-    for (name, fname, addr), lines in sorted(at_addr.items(), key=lambda x: x[0][2]):
-        first, last = min(lines_of[name]), max(lines_of[name])
-        middle = [l for l in lines if l not in (first, last)]
-        want = max(middle) if middle else (first if first in lines else last)
-        commands.append("info line *0x%x" % addr)
-        expects.append(("addr", fname, addr, want, sorted(lines)))
-    first_addr = {}   # for の行のように離れた 2 か所にある行は、GDB は前のほうを答える
-    for name, fname, line, addr in valid:
-        first_addr[fname, line] = min(addr, first_addr.get((fname, line), addr))
-    for (fname, line), addr in sorted(first_addr.items()):
-        commands.append("info line %s:%d" % (fname, line))
-        expects.append(("line", fname, line, {addr}))
-    for fname, line, places in moved:
-        if (fname, line) not in first_addr:
-            first_addr[fname, line] = None
-            commands.append("info line %s:%d" % (fname, line))
-            expects.append(("line", fname, line, places))
+    commands, expects, checked = [], [], set()
+    for path in glob.glob(os.path.join(build, "**", "*.lst"), recursive=True):
+        dump = os.path.splitext(path)[0] + ".dumpraw1"
+        raws = _codes(dump) if os.path.exists(dump) else {}
+        for (source, func), listed in _listing(path).items():
+            # ライブラリに同じ名前の関数があっても、使われないことがある（スケッチに main() があるときの Core の main() など）
+            name = next((n for n, f in func_file.items() if f == source and n.endswith("$" + func)), None)
+            if name is None or func not in raws:
+                continue
+            checked.add(name)
+            fname, start = func_file[name], starts[name]
+            expected, lines = _expected_lines(raws[func], listed)
+            for offset, wants in sorted(expected.items()):
+                commands.append("info line *0x%x" % (start + offset))
+                expects.append((fname, start + offset, wants))
+            rows = {line for f, line, addr, _ in table if f == fname and _function_at(addr, ranges) == name}
+            for line in sorted(lines - rows):
+                problems.append("%s:%d（%s）にブレークポイントを置けない" % (fname, line, name))
+            for line in sorted(rows - {code.line for code in raws[func].values()}):
+                problems.append("%s:%d は、関数 %s の行ではない" % (fname, line, name))
+    for name in sorted(set(func_file) - checked):
+        problems.append("関数 %s の中間コードがない" % name)
     answers = _gdb_batch(gdb, elf, commands)
-    for i, e in enumerate(expects):
-        ans = answers.get(i, "")
-        if e[0] == "addr":
-            m = re.search(r'Line (\d+) of "([^"]+)"', ans)
-            got = (os.path.basename(m.group(2)), int(m.group(1))) if m else None
-            if got != (e[1], e[3]):
-                problems.append("0x%x：%s:%d と表示されるべき（同じアドレスの行 %s）が、GDB は「%s」"
-                                % (e[2], e[1], e[3], e[4], ans))
-        else:
-            m = re.search(r"address (0x[0-9a-fA-F]+)", ans)
-            if not m or int(m.group(1), 16) not in e[3]:
-                problems.append("%s:%d：%s になるべきが、GDB は「%s」"
-                                % (e[1], e[2], "・".join("0x%x" % a for a in sorted(e[3])), ans))
+    for i, (fname, addr, wants) in enumerate(expects):
+        answer = answers.get(i, "")
+        m = re.search(r'Line (\d+) of "([^"]+)"', answer)
+        if not m or os.path.basename(m.group(2)) != fname or int(m.group(1)) not in wants:
+            problems.append("0x%x：%s:%s と表示されるべきが、GDB は「%s」"
+                            % (addr, fname, "・".join(map(str, sorted(wants))), answer))
     return problems
 
 

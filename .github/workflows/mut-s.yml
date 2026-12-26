@@ -10,7 +10,9 @@ jobs:
         os: [windows-2025, macos-15, ubuntu-24.04]
         ids:
           - none reg-swap set-romdir set-python set-debug set-env env-python env-mame
-          - env-romdir env-first both-sha menu-debug no-dump brace starts overwrite
+          - env-romdir env-first both-sha menu-debug no-dump brace overwrite
+          - jump-mark loop-entry user-level late-block unused-block block-end block-range
+          - late-scope static-name cast-copy last-line self-copy merged area-length
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

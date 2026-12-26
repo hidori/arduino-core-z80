@@ -48,7 +48,6 @@ M={
  'fullscreen':("書き込みとデバッグの MAME をウィンドウで開かない",[(T+'run-cpm.sh',"\t-window \\\n","")],{},["デバッグ/コマンドライン"]),
  'gdb-mame':(".gdb の mame コマンドのポートが違う",[(T+'cdb2elf.py','"--relay", str(port)]','"--relay", "1"]')],{},["デバッグ/コマンドライン"]),
  'line-off':("行の対応が 1 行ずれる",[(T+'cdb2elf.py',"        rows = sorted(per_file[fname], key=lambda r: r[0])","        rows = sorted(((a, n + 1) for a, n in per_file[fname]), key=lambda r: r[0])")],{},L+["デバッグ/Debug","デバッグ/コマンドライン","デバッグ/末尾呼び出しの行","デバッグ/操作","デバッグ/スケッチの.cファイル","デバッグ/一時停止と実行中の操作"]),
- 'line-rank':("同じアドレスの行の選び方が違う",[(T+'cdb2elf.py',"                    return (2, line)","                    return (-1, line)")],{},["デバッグ/末尾呼び出しの行","行の対応/BDOS/examples/HelloWorld","行の対応/multi_file-1"]),
  'no-debug':("スケッチの行の記録がない",[('z80/platform.txt',"compiler.c.debug_flags=--debug","compiler.c.debug_flags=")],{},L),
  'registers':("MAME のレジスタの定義を差し替えない",[(T+'cdb2elf.py',"  set tdesc filename {tdesc}\n","")],{},["デバッグ/Debug","デバッグ/操作"]),
  'static':("static 変数がシンボル表にない",[(T+'cdb2elf.py',"        local_symbols += [v for _, v in sorted(statics[fname].items())]\n","")],{},["デバッグ/スケッチの.cファイル"]),

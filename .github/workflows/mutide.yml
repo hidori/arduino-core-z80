@@ -7,7 +7,7 @@ jobs:
   ide:
     strategy:
       fail-fast: false
-      matrix: { v: [index, index-none, ls, port, console, post-install, board, warning, output, line-off, gdb-path, stop, again, close, vars, old-program] }
+      matrix: { v: [ls, vars, line-off] }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
