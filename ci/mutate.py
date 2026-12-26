@@ -38,7 +38,7 @@ M={
  'lib-arch':("ライブラリの対応アーキテクチャが違う",[('z80/libraries/BDOS/library.properties',"architectures=z80","architectures=avr")],{},["スケッチ例"]),
  'elf':("デバッグ用の ELF を作れない",[(T+'cdb2elf.py',"def main(argv):\n","def main(argv):\n    return 1\n")],{},B+["エクスポート"]+L+D),
  'warning':("ビルドで SDCC の警告が出る",[('z80/libraries/BDOS/src/bdos.h',"#ifndef","#warning test\n#ifndef")],{},B),
- 'no-link':("リンクに失敗する",[(T+'sdcc.sh','\t"${bin}sdcc" "$@"\n','\tfalse\n')],{},B+X+W[:1]),
+ 'no-link':("リンクに失敗する",[(T+'sdcc.sh','\t"${bin}sdcc" "$@" --nostdlib -L "$lib" -l z80\n','\tfalse\n')],{},B+X+W[:1]),
  'autoboot':("「書き込み」でプログラムを実行しない",[(T+'run-cpm.sh','"CPM\\\\nA:$name\\\\n"','"CPM\\\\n"')],{},W),
  'cpm-name':("CP/M のファイル名から _ を除かない",[(T+'run-cpm.sh',' | tr -d _','')],{},["書き込み/multi_file-1"]),
  'menu-builtin':("メニューの「MAME 内蔵デバッガ」が効かない",[('z80/boards.txt',"builtin.upload.mame_flags=-debug","builtin.upload.mame_flags=")],{},["書き込み/MAME内蔵デバッガ"]),

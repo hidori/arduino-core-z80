@@ -155,7 +155,10 @@ link)
 		esac
 		set -- "$@" "$a"
 	done
-	"${bin}sdcc" "$@"
+	# Homebrew の SDCC は、自分の標準ライブラリのほかに、Homebrew でインストールした同じ版の SDCC の標準ライブラリも
+	# 探す。両方あると、リンカが重複の警告を出すので、自分の標準ライブラリだけを渡す。
+	lib=$("${bin}sdcc" -mz80 --print-search-dirs | sed -n '/^libdir:/{n;p;}')
+	"${bin}sdcc" "$@" --nostdlib -L "$lib" -l z80
 	;;
 com)
 	[ $# -eq 2 ] || die "com の引数が不正です"

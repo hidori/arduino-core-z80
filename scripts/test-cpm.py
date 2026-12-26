@@ -727,10 +727,12 @@ class Tester:
                                    cwd=out, timeout=150)
                 output = r.stdout.decode("utf-8", "replace")
                 # countdown() の 2 回目のループの先頭まで進む
+                line = step_line("        result = n;")
                 check_patterns(output, [r"^Breakpoint \d+, setup \(\) at .*Step\.ino:\d+",
                                         r"^#1 .* in main \(\) at .*main\.c:14",
-                                        r"^Breakpoint \d+, countdown \(\) at .*Step\.ino:128",
-                                        r"^128\t", r"^129\t", r"^130\t", r"^128\t", r"^\$1 = 1 "])
+                                        r"^Breakpoint \d+, countdown \(\) at .*Step\.ino:%d" % line,
+                                        r"^%d\t" % line, r"^%d\t" % (line + 1), r"^%d\t" % (line + 2),
+                                        r"^%d\t" % line, r"^\$1 = 1 "])
                 code = upload.wait(timeout=30)
             except subprocess.TimeoutExpired as e:
                 raise Failure("終わりません：%s\n%s" % (e.cmd[0], tail(read_text(log.name))))
@@ -882,7 +884,15 @@ def scenario_operations(s, sketch):
     return s.stop(False)
 
 
-STEP_LINE = 221      # setup() の int32_t n = 0;
+def step_line(text):
+    """tests/cpm/Step/Step.ino の行の番号"""
+    lines = read_text(os.path.join(ROOT, "tests", "cpm", "Step", "Step.ino")).splitlines()
+    if lines.count(text) != 1:
+        raise Failure("Step.ino に、1 行だけあるはずの行が %d 行あります：%s" % (lines.count(text), text))
+    return lines.index(text) + 1
+
+
+STEP_LINE = step_line("    int32_t n = 0;")      # setup() の先頭
 
 
 def step_state(s):

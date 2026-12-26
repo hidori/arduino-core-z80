@@ -39,6 +39,7 @@ int32_t many(int16_t a, int32_t b, uint8_t c, int16_t d)
 {
     int32_t sum = b + a;
     sum += c;
+    result = c;
     sum -= d;
     return sum;
 }
@@ -55,7 +56,8 @@ int16_t leaf(int16_t a, int16_t b)
 int16_t area(float r, uint8_t n)
 {
     float sum = 0;
-    for (int16_t i = 1; i <= n; i++) {
+    int16_t i;
+    for (i = 1; i <= n; i++) {
         sum = sum + r * i;
         result = (int16_t)sum;
     }
@@ -200,6 +202,22 @@ uint32_t fold(uint32_t h, const uint8_t *p, uint8_t n, uint8_t shift)
     return h;
 }
 
+/* 入れ子のループ。変数の値が、スタックとレジスタの間を移る */
+void sort(uint8_t *a, uint8_t n)
+{
+    for (uint8_t i = 0; i < n - 1; i++) {
+        uint8_t m = i;
+        for (uint8_t j = i + 1; j < n; j++) {
+            if (a[j] < a[m])
+                m = j;
+        }
+        uint8_t t = a[i];
+        a[i] = a[m];
+        a[m] = t;
+        result = t;
+    }
+}
+
 /* 関数ポインタ */
 int16_t apply(op_t f, int16_t a, int16_t b)
 {
@@ -241,6 +259,9 @@ void setup(void)
     report(fill());
     report(pick(grid[1], "AZ"));
     report(fold(0x12345678, (const uint8_t *)"ab", 2, 3));
+    strcpy(it.name, "cab");
+    sort((uint8_t *)it.name, 3);
+    report(it.name[0] - it.name[2]);
     report(apply(subtract, 9, 4));
     report(pass(leaf, 7, 8));
     report(calls);

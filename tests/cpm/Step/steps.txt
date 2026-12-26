@@ -5,212 +5,239 @@
 # 止まる行と値は、同じスケッチを PC の C コンパイラ（gcc -O0）でコンパイルし、GDB で 1 行ずつ実行した結果と突き合わせて
 # 確かめた。SDCC の版を変えて結果が変わったら、build/test-cpm/Step/scenario_steps/debug-steps.txt の実際の結果を、同じ方法で
 # 確かめてから置き換える。
-setup:222 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-arrays:22 < setup:222 < main:14 | n=5 '\005'; list=?; item=?; big=-; p=-
-arrays:23 < setup:222 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item=?; big=-; p=-
-arrays:24 < setup:222 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=-; p=-
-arrays:25 < setup:222 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=-
-arrays:26 < setup:222 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->0
-arrays:27 < setup:222 < main:14 | i=0 '\000'; n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->0
-arrays:28 < setup:222 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->5
-arrays:29 < setup:222 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->5
-arrays:26 < setup:222 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->0
-arrays:27 < setup:222 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->0
-arrays:28 < setup:222 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->12
-arrays:29 < setup:222 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->12
-arrays:26 < setup:222 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
-arrays:31 < setup:222 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
-arrays:32 < setup:222 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
-arrays:33 < setup:222 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = 12, y = 2}, name = "abc"}; big=70017; p=->0
-arrays:34 < setup:222 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = 12, y = 2}, name = "abc"}; big=70017; p=->0
-arrays:35 < setup:222 < main:14 | n=-; list={<optimized out>, <optimized out>, <optimized out>, <optimized out>}; item={tag = <optimized out>, value = <optimized out>, at = {x = <optimized out>, y = <optimized out>}, name = {<optimized out>, <optimized out>, <optimized out>, <optimized out>}}; big=-; p=-
-setup:223 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-many:40 < setup:223 < main:14 | b=100000; c=2 '\002'; d=3; a=1; sum=-
-many:41 < setup:223 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100001
-many:42 < setup:223 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100003
-many:43 < setup:223 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100000
-many:44 < setup:223 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100000
-setup:224 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=100000
-setup:225 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-leaf:49 < setup:225 < main:14 | b=9; a=3; m=-
-leaf:50 < setup:225 < main:14 | b=-; a=3; m=9
-leaf:51 < setup:225 < main:14 | b=-; a=3; m=9
-leaf:52 < setup:225 < main:14 | b=-; a=3; m=-
-setup:226 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-area:57 < setup:226 < main:14 | n=3 '\003'; r=1.5; sum=-
-area:58 < setup:226 < main:14 | n=3 '\003'; r=1.5; sum=0
-area:59 < setup:226 < main:14 | i=1; n=3 '\003'; r=1.5; sum=0
-area:60 < setup:226 < main:14 | i=1; n=3 '\003'; r=1.5; sum=1.5
-area:58 < setup:226 < main:14 | i=-; n=3 '\003'; r=1.5; sum=1.5
-area:59 < setup:226 < main:14 | i=2; n=3 '\003'; r=1.5; sum=1.5
-area:60 < setup:226 < main:14 | i=2; n=3 '\003'; r=1.5; sum=4.5
-area:58 < setup:226 < main:14 | i=-; n=3 '\003'; r=1.5; sum=4.5
-area:59 < setup:226 < main:14 | i=3; n=3 '\003'; r=1.5; sum=4.5
-area:60 < setup:226 < main:14 | i=3; n=3 '\003'; r=1.5; sum=9
-area:58 < setup:226 < main:14 | i=-; n=3 '\003'; r=1.5; sum=9
-area:62 < setup:226 < main:14 | n=3 '\003'; r=1.5; sum=-
-area:63 < setup:226 < main:14 | n=3 '\003'; r=1.5; sum=-
-setup:227 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-wide:68 < setup:227 < main:14 | a=5000000000; k=7; t=-
-wide:69 < setup:227 < main:14 | a=5000000000; k=7; t=15000000000
-wide:70 < setup:227 < main:14 | a=5000000000; k=7; t=14999999993
-wide:71 < setup:227 < main:14 | a=5000000000; k=7; t=14999999993
-wide:72 < setup:227 < main:14 | a=5000000000; k=7; t=-
-setup:228 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=14999999
-setup:229 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-fields:78 < setup:229 < main:14 | v=6 '\006'; bits=?; both=?; sum=-; table={10, 20, 30}
-fields:79 < setup:229 < main:14 | v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both=?; sum=-; table={10, 20, 30}
-fields:80 < setup:229 < main:14 | v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=-; table={10, 20, 30}
-fields:82 < setup:229 < main:14 | i=0 '\000'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=6; table={10, 20, 30}
-fields:81 < setup:229 < main:14 | i=0 '\000'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=16; table={10, 20, 30}
-fields:82 < setup:229 < main:14 | i=1 '\001'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=16; table={10, 20, 30}
-fields:81 < setup:229 < main:14 | i=1 '\001'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=36; table={10, 20, 30}
-fields:82 < setup:229 < main:14 | i=2 '\002'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=36; table={10, 20, 30}
-fields:81 < setup:229 < main:14 | i=2 '\002'; v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
-fields:83 < setup:229 < main:14 | v=-; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
-fields:84 < setup:229 < main:14 | v=-; bits={low = 6, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
-fields:85 < setup:229 < main:14 | v=-; bits={low = 6, mid = 9, sign = -1}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
-fields:86 < setup:229 < main:14 | v=-; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 20, 30}
-fields:87 < setup:229 < main:14 | v=-; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 26, 30}
-fields:88 < setup:229 < main:14 | v=-; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 26, 30}
-fields:89 < setup:229 < main:14 | v=-; bits={low = <optimized out>, mid = <optimized out>, sign = <optimized out>}; both={word = <optimized out>, byte = {<optimized out>, <optimized out>}}; sum=-; table={10, 26, 30}
-setup:230 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-blocks:94 < setup:230 < main:14 | n=4; t=-
-blocks:95 < setup:230 < main:14 | n=4; t=4
-blocks:96 < setup:230 < main:14 | t=-; n=4; t=4
-blocks:97 < setup:230 < main:14 | t=-; n=4; t=4
-setup:231 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-blocks:94 < setup:231 < main:14 | n=1; t=-
-blocks:95 < setup:231 < main:14 | n=1; t=1
-blocks:100 < setup:231 < main:14 | t=-; n=1; t=1
-blocks:102 < setup:231 < main:14 | n=1; t=1
-setup:232 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-fact:108 < setup:232 < main:14 | n=3 '\003'; f=-
-fact:109 < setup:232 < main:14 | n=3 '\003'; f=1
-fact:110 < setup:232 < main:14 | n=3 '\003'; f=1
-fact:108 < fact:110 < setup:232 < main:14 | n=2 '\002'; f=-
-fact:109 < fact:110 < setup:232 < main:14 | n=2 '\002'; f=1
-fact:110 < fact:110 < setup:232 < main:14 | n=2 '\002'; f=1
-fact:108 < fact:110 < fact:110 < setup:232 < main:14 | n=1 '\001'; f=-
-fact:109 < fact:110 < fact:110 < setup:232 < main:14 | n=1 '\001'; f=1
-fact:111 < fact:110 < setup:232 < main:14 | n=-; f=-
-fact:111 < setup:232 < main:14 | n=-; f=-
-setup:233 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-shift:117 < setup:233 < main:14 | n=0 '\000'; v=-
-shift:118 < setup:233 < main:14 | n=0 '\000'; v=1
-shift:119 < setup:233 < main:14 | n=0 '\000'; v=1
-shift:120 < setup:233 < main:14 | n=0 '\000'; v=2
-shift:121 < setup:233 < main:14 | n=0 '\000'; v=2
-shift:122 < setup:233 < main:14 | n=255 '\377'; v=2
-shift:123 < setup:233 < main:14 | n=255 '\377'; v=-
-setup:234 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-shift:117 < setup:234 < main:14 | n=2 '\002'; v=-
-shift:118 < setup:234 < main:14 | n=2 '\002'; v=4
-shift:119 < setup:234 < main:14 | n=2 '\002'; v=4
-shift:120 < setup:234 < main:14 | n=2 '\002'; v=5
-shift:121 < setup:234 < main:14 | n=2 '\002'; v=5
-shift:119 < setup:234 < main:14 | n=1 '\001'; v=5
-shift:120 < setup:234 < main:14 | n=1 '\001'; v=6
-shift:121 < setup:234 < main:14 | n=1 '\001'; v=6
-shift:119 < setup:234 < main:14 | n=0 '\000'; v=6
-shift:120 < setup:234 < main:14 | n=0 '\000'; v=7
-shift:121 < setup:234 < main:14 | n=0 '\000'; v=7
-shift:122 < setup:234 < main:14 | n=255 '\377'; v=7
-shift:123 < setup:234 < main:14 | n=255 '\377'; v=-
-setup:235 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-countdown:128 < setup:235 < main:14 | n=2 '\002'
-countdown:129 < setup:235 < main:14 | n=2 '\002'
-countdown:130 < setup:235 < main:14 | n=2 '\002'
-countdown:128 < setup:235 < main:14 | n=1 '\001'
-countdown:129 < setup:235 < main:14 | n=1 '\001'
-countdown:130 < setup:235 < main:14 | n=1 '\001'
-countdown:131 < setup:235 < main:14 | n=0 '\000'
-countdown:132 < setup:235 < main:14 | n=0 '\000'
-setup:236 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-setup:237 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-stacked:137 < setup:237 < main:14 | a=20; b=97 'a'; c=5; t=-
-stacked:138 < setup:237 < main:14 | a=20; b=97 'a'; c=5; t=15
-stacked:139 < setup:237 < main:14 | a=20; b=97 'a'; c=5; t=112
-stacked:140 < setup:237 < main:14 | a=20; b=97 'a'; c=5; t=112
-stacked:141 < setup:237 < main:14 | a=20; b=97 'a'; c=5; t=112
-setup:238 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-total:146 < setup:238 < main:14 | n=2 '\002'; ap=-; sum=-
-total:147 < setup:238 < main:14 | n=2 '\002'; ap=-; sum=0
-total:148 < setup:238 < main:14 | n=-; ap=->",\001("; sum=0
-total:149 < setup:238 < main:14 | n=1 '\001'; ap=->",\001("; sum=0
-total:149 < setup:238 < main:14 | n=0 '\000'; ap=->"("; sum=300
-total:151 < setup:238 < main:14 | n=255 '\377'; ap=-; sum=340
-total:152 < setup:238 < main:14 | n=-; ap=-; sum=340
-setup:239 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
-make:157 < setup:239 < main:14 | y=200; x=300; it={tag = 52 '4', value = 859060537, at = {x = 12340, y = 2573}, name = "$\000\003"}
-make:158 < setup:239 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}
-make:159 < setup:239 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 300, y = 0}, name = "\000\000\000"}
-make:160 < setup:239 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 300, y = 200}, name = "\000\000\000"}
-make:161 < setup:239 < main:14 | y=-; x=-; it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "\000\000\000"}
-make:162 < setup:239 < main:14 | y=-; x=-; it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}
-make:163 < setup:239 < main:14 | y=-; x=-; it={tag = <optimized out>, value = <optimized out>, at = {x = <optimized out>, y = <optimized out>}, name = {<optimized out>, <optimized out>, <optimized out>, <optimized out>}}
-setup:240 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-setup:241 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-fill:167 < setup:241 < main:14 | sum=-
-fill:168 < setup:241 < main:14 | j=-; i=-; sum=0
-fill:169 < setup:241 < main:14 | j=-; i=0 '\000'; sum=0
-fill:170 < setup:241 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
-fill:171 < setup:241 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
-fill:169 < setup:241 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
-fill:170 < setup:241 < main:14 | j=1 '\001'; i=0 '\000'; sum=0
-fill:171 < setup:241 < main:14 | j=1 '\001'; i=0 '\000'; sum=0
-fill:169 < setup:241 < main:14 | j=1 '\001'; i=0 '\000'; sum=1
-fill:170 < setup:241 < main:14 | j=2 '\002'; i=0 '\000'; sum=1
-fill:171 < setup:241 < main:14 | j=2 '\002'; i=0 '\000'; sum=1
-fill:169 < setup:241 < main:14 | j=2 '\002'; i=0 '\000'; sum=3
-fill:168 < setup:241 < main:14 | i=0 '\000'; sum=3
-fill:169 < setup:241 < main:14 | j=-; i=1 '\001'; sum=3
-fill:170 < setup:241 < main:14 | j=0 '\000'; i=1 '\001'; sum=3
-fill:171 < setup:241 < main:14 | j=0 '\000'; i=1 '\001'; sum=3
-fill:169 < setup:241 < main:14 | j=0 '\000'; i=1 '\001'; sum=6
-fill:170 < setup:241 < main:14 | j=1 '\001'; i=1 '\001'; sum=6
-fill:171 < setup:241 < main:14 | j=1 '\001'; i=1 '\001'; sum=6
-fill:169 < setup:241 < main:14 | j=1 '\001'; i=1 '\001'; sum=10
-fill:170 < setup:241 < main:14 | j=2 '\002'; i=1 '\001'; sum=10
-fill:171 < setup:241 < main:14 | j=2 '\002'; i=1 '\001'; sum=10
-fill:169 < setup:241 < main:14 | j=2 '\002'; i=1 '\001'; sum=15
-fill:168 < setup:241 < main:14 | i=1 '\001'; sum=15
-fill:173 < setup:241 < main:14 | sum=15
-fill:174 < setup:241 < main:14 | sum=15
-setup:242 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-pick:185 < setup:242 < main:14 | s=->"AZ"; p=->3; n=-
-pick:186 < setup:242 < main:14 | s=->"AZ"; p=-; n=3
-pick:187 < setup:242 < main:14 | s=->"AZ"; p=-; n=3
-pick:186 < setup:242 < main:14 | s=->"Z"; p=-; n=68
-pick:187 < setup:242 < main:14 | s=->"Z"; p=-; n=68
-pick:186 < setup:242 < main:14 | s=->""; p=-; n=158
-pick:188 < setup:242 < main:14 | s=->""; p=-; n=158
-pick:189 < setup:242 < main:14 | s=-; p=-; n=158
-setup:243 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-fold:194 < setup:243 < main:14 | p=-; n=2 '\002'; shift=3 '\003'; h=305419896
-fold:195 < setup:243 < main:14 | t=-; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=305419896
-fold:196 < setup:243 < main:14 | t=2443359168; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=305419896
-fold:197 < setup:243 < main:14 | t=-; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=2441534221
-fold:198 < setup:243 < main:14 | t=-; p=->"b"; n=2 '\002'; shift=3 '\003'; h=2441534221
-fold:195 < setup:243 < main:14 | t=-; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2441534221
-fold:196 < setup:243 < main:14 | t=2352404584; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2441534221
-fold:197 < setup:243 < main:14 | t=-; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2367018428
-fold:198 < setup:243 < main:14 | t=-; p=->""; n=1 '\001'; shift=3 '\003'; h=2367018428
-fold:200 < setup:243 < main:14 | p=->""; n=0 '\000'; shift=3 '\003'; h=2367018428
-fold:201 < setup:243 < main:14 | p=->""; n=0 '\000'; shift=3 '\003'; h=2367018428
-setup:244 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-apply:206 < setup:244 < main:14 | b=4; a=9; f=&subtract; r=-
-subtract:178 < apply:206 < setup:244 < main:14 | b=4; a=9; r=-
-subtract:179 < apply:206 < setup:244 < main:14 | b=-; a=-; r=5
-apply:207 < setup:244 < main:14 | b=4; a=9; f=-; r=5
-apply:208 < setup:244 < main:14 | b=4; a=-; f=-; r=14
-setup:245 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-pass:214 < setup:245 < main:14 | b=8; a=-; f=&leaf
-pass:215 < setup:245 < main:14 | b=8; a=7; f=&leaf
-leaf:49 < pass:215 < setup:245 < main:14 | b=8; a=7; m=-
-leaf:50 < pass:215 < setup:245 < main:14 | b=-; a=7; m=8
-leaf:51 < pass:215 < setup:245 < main:14 | b=-; a=7; m=8
-leaf:52 < pass:215 < setup:245 < main:14 | b=-; a=7; m=-
-pass:216 < setup:245 < main:14 | b=8; a=-; f=-
-setup:246 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
-setup:247 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+setup:240 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+arrays:22 < setup:240 < main:14 | n=5 '\005'; list=?; item=?; big=-; p=-
+arrays:23 < setup:240 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item=?; big=-; p=-
+arrays:24 < setup:240 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=-; p=-
+arrays:25 < setup:240 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=-
+arrays:26 < setup:240 < main:14 | n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->0
+arrays:27 < setup:240 < main:14 | i=0 '\000'; n=5 '\005'; list={0, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->0
+arrays:28 < setup:240 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70000; p=->5
+arrays:29 < setup:240 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->5
+arrays:26 < setup:240 < main:14 | i=0 '\000'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->0
+arrays:27 < setup:240 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 0, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->0
+arrays:28 < setup:240 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70005; p=->12
+arrays:29 < setup:240 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->12
+arrays:26 < setup:240 < main:14 | i=1 '\001'; n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
+arrays:31 < setup:240 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 100000, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
+arrays:32 < setup:240 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = -1, y = 2}, name = "abc"}; big=70017; p=->0
+arrays:33 < setup:240 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = 12, y = 2}, name = "abc"}; big=70017; p=->0
+arrays:34 < setup:240 < main:14 | n=5 '\005'; list={5, 12, 0, 0}; item={tag = 97 'a', value = 170017, at = {x = 12, y = 2}, name = "abc"}; big=70017; p=->0
+arrays:35 < setup:240 < main:14 | n=-; list={<optimized out>, <optimized out>, <optimized out>, <optimized out>}; item={tag = <optimized out>, value = <optimized out>, at = {x = <optimized out>, y = <optimized out>}, name = {<optimized out>, <optimized out>, <optimized out>, <optimized out>}}; big=-; p=-
+setup:241 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+many:40 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=1; sum=-
+many:41 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100001
+many:42 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100003
+many:43 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100003
+many:44 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100000
+many:45 < setup:241 < main:14 | b=100000; c=2 '\002'; d=3; a=-; sum=100000
+setup:242 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=100000
+setup:243 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+leaf:50 < setup:243 < main:14 | b=9; a=3; m=-
+leaf:51 < setup:243 < main:14 | b=-; a=3; m=9
+leaf:52 < setup:243 < main:14 | b=-; a=3; m=9
+leaf:53 < setup:243 < main:14 | b=-; a=3; m=-
+setup:244 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+area:58 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=-; i=-
+area:60 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=0; i=-
+area:61 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=0; i=1
+area:62 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=1.5; i=1
+area:60 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=1.5; i=1
+area:61 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=1.5; i=2
+area:62 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=4.5; i=2
+area:60 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=4.5; i=2
+area:61 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=4.5; i=3
+area:62 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=9; i=3
+area:60 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=9; i=3
+area:64 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=-; i=4
+area:65 < setup:244 < main:14 | n=3 '\003'; r=1.5; sum=-; i=4
+setup:245 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+wide:70 < setup:245 < main:14 | a=5000000000; k=7; t=-
+wide:71 < setup:245 < main:14 | a=5000000000; k=7; t=15000000000
+wide:72 < setup:245 < main:14 | a=5000000000; k=7; t=14999999993
+wide:73 < setup:245 < main:14 | a=5000000000; k=7; t=14999999993
+wide:74 < setup:245 < main:14 | a=5000000000; k=7; t=-
+setup:246 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=14999999
+setup:247 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+fields:80 < setup:247 < main:14 | v=6 '\006'; bits=?; both=?; sum=-; table={10, 20, 30}
+fields:81 < setup:247 < main:14 | v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both=?; sum=-; table={10, 20, 30}
+fields:82 < setup:247 < main:14 | v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=-; table={10, 20, 30}
+fields:84 < setup:247 < main:14 | i=0 '\000'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=6; table={10, 20, 30}
+fields:83 < setup:247 < main:14 | i=0 '\000'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=16; table={10, 20, 30}
+fields:84 < setup:247 < main:14 | i=1 '\001'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=16; table={10, 20, 30}
+fields:83 < setup:247 < main:14 | i=1 '\001'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=36; table={10, 20, 30}
+fields:84 < setup:247 < main:14 | i=2 '\002'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=36; table={10, 20, 30}
+fields:83 < setup:247 < main:14 | i=2 '\002'; v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
+fields:85 < setup:247 < main:14 | v=6 '\006'; bits={low = 5, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
+fields:86 < setup:247 < main:14 | v=6 '\006'; bits={low = 6, mid = 9, sign = -2}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
+fields:87 < setup:247 < main:14 | v=6 '\006'; bits={low = 6, mid = 9, sign = -1}; both={word = 4660, byte = "4\022"}; sum=66; table={10, 20, 30}
+fields:88 < setup:247 < main:14 | v=6 '\006'; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 20, 30}
+fields:89 < setup:247 < main:14 | v=6 '\006'; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 26, 30}
+fields:90 < setup:247 < main:14 | v=6 '\006'; bits={low = 6, mid = 9, sign = -1}; both={word = 4617, byte = "\t\022"}; sum=66; table={10, 26, 30}
+fields:91 < setup:247 < main:14 | v=-; bits={low = <optimized out>, mid = <optimized out>, sign = <optimized out>}; both={word = <optimized out>, byte = {<optimized out>, <optimized out>}}; sum=-; table={10, 26, 30}
+setup:248 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+blocks:96 < setup:248 < main:14 | n=4; t=-
+blocks:97 < setup:248 < main:14 | n=4; t=4
+blocks:98 < setup:248 < main:14 | t=?; n=4; t=?
+blocks:99 < setup:248 < main:14 | t=?; n=4; t=?
+setup:249 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+blocks:96 < setup:249 < main:14 | n=1; t=-
+blocks:97 < setup:249 < main:14 | n=1; t=1
+blocks:102 < setup:249 < main:14 | t=?; n=1; t=?
+blocks:104 < setup:249 < main:14 | n=1; t=1
+setup:250 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+fact:110 < setup:250 < main:14 | n=3 '\003'; f=-
+fact:111 < setup:250 < main:14 | n=3 '\003'; f=1
+fact:112 < setup:250 < main:14 | n=3 '\003'; f=1
+fact:110 < fact:112 < setup:250 < main:14 | n=2 '\002'; f=-
+fact:111 < fact:112 < setup:250 < main:14 | n=2 '\002'; f=1
+fact:112 < fact:112 < setup:250 < main:14 | n=2 '\002'; f=1
+fact:110 < fact:112 < fact:112 < setup:250 < main:14 | n=1 '\001'; f=-
+fact:111 < fact:112 < fact:112 < setup:250 < main:14 | n=1 '\001'; f=1
+fact:113 < fact:112 < setup:250 < main:14 | n=2 '\002'; f=-
+fact:113 < setup:250 < main:14 | n=3 '\003'; f=-
+setup:251 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+shift:119 < setup:251 < main:14 | n=0 '\000'; v=-
+shift:120 < setup:251 < main:14 | n=0 '\000'; v=1
+shift:121 < setup:251 < main:14 | n=0 '\000'; v=1
+shift:122 < setup:251 < main:14 | n=0 '\000'; v=2
+shift:123 < setup:251 < main:14 | n=0 '\000'; v=2
+shift:124 < setup:251 < main:14 | n=255 '\377'; v=2
+shift:125 < setup:251 < main:14 | n=255 '\377'; v=-
+setup:252 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+shift:119 < setup:252 < main:14 | n=2 '\002'; v=-
+shift:120 < setup:252 < main:14 | n=2 '\002'; v=4
+shift:121 < setup:252 < main:14 | n=2 '\002'; v=4
+shift:122 < setup:252 < main:14 | n=2 '\002'; v=5
+shift:123 < setup:252 < main:14 | n=2 '\002'; v=5
+shift:121 < setup:252 < main:14 | n=1 '\001'; v=5
+shift:122 < setup:252 < main:14 | n=1 '\001'; v=6
+shift:123 < setup:252 < main:14 | n=1 '\001'; v=6
+shift:121 < setup:252 < main:14 | n=0 '\000'; v=6
+shift:122 < setup:252 < main:14 | n=0 '\000'; v=7
+shift:123 < setup:252 < main:14 | n=0 '\000'; v=7
+shift:124 < setup:252 < main:14 | n=255 '\377'; v=7
+shift:125 < setup:252 < main:14 | n=255 '\377'; v=-
+setup:253 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+countdown:130 < setup:253 < main:14 | n=2 '\002'
+countdown:131 < setup:253 < main:14 | n=2 '\002'
+countdown:132 < setup:253 < main:14 | n=2 '\002'
+countdown:130 < setup:253 < main:14 | n=1 '\001'
+countdown:131 < setup:253 < main:14 | n=1 '\001'
+countdown:132 < setup:253 < main:14 | n=1 '\001'
+countdown:133 < setup:253 < main:14 | n=0 '\000'
+countdown:134 < setup:253 < main:14 | n=0 '\000'
+setup:254 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+setup:255 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+stacked:139 < setup:255 < main:14 | a=20; b=97 'a'; c=5; t=-
+stacked:140 < setup:255 < main:14 | a=20; b=97 'a'; c=5; t=15
+stacked:141 < setup:255 < main:14 | a=20; b=97 'a'; c=5; t=112
+stacked:142 < setup:255 < main:14 | a=20; b=97 'a'; c=5; t=112
+stacked:143 < setup:255 < main:14 | a=20; b=97 'a'; c=5; t=112
+setup:256 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+total:148 < setup:256 < main:14 | n=2 '\002'; ap=-; sum=-
+total:149 < setup:256 < main:14 | n=2 '\002'; ap=-; sum=0
+total:150 < setup:256 < main:14 | n=-; ap=->",\001("; sum=0
+total:151 < setup:256 < main:14 | n=1 '\001'; ap=->",\001("; sum=0
+total:151 < setup:256 < main:14 | n=0 '\000'; ap=->"("; sum=300
+total:153 < setup:256 < main:14 | n=255 '\377'; ap=-; sum=340
+total:154 < setup:256 < main:14 | n=-; ap=-; sum=340
+setup:257 < main:14 | it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}; n=-
+make:159 < setup:257 < main:14 | y=200; x=300; it=?
+make:160 < setup:257 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 0, y = 0}, name = "\000\000\000"}
+make:161 < setup:257 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 300, y = 0}, name = "\000\000\000"}
+make:162 < setup:257 < main:14 | y=200; x=300; it={tag = 0 '\000', value = 0, at = {x = 300, y = 200}, name = "\000\000\000"}
+make:163 < setup:257 < main:14 | y=-; x=-; it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "\000\000\000"}
+make:164 < setup:257 < main:14 | y=-; x=-; it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}
+make:165 < setup:257 < main:14 | y=-; x=-; it={tag = <optimized out>, value = <optimized out>, at = {x = <optimized out>, y = <optimized out>}, name = {<optimized out>, <optimized out>, <optimized out>, <optimized out>}}
+setup:258 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+setup:259 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+fill:169 < setup:259 < main:14 | sum=-
+fill:170 < setup:259 < main:14 | j=-; i=-; sum=0
+fill:171 < setup:259 < main:14 | j=-; i=0 '\000'; sum=0
+fill:172 < setup:259 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
+fill:173 < setup:259 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
+fill:171 < setup:259 < main:14 | j=0 '\000'; i=0 '\000'; sum=0
+fill:172 < setup:259 < main:14 | j=1 '\001'; i=0 '\000'; sum=0
+fill:173 < setup:259 < main:14 | j=1 '\001'; i=0 '\000'; sum=0
+fill:171 < setup:259 < main:14 | j=1 '\001'; i=0 '\000'; sum=1
+fill:172 < setup:259 < main:14 | j=2 '\002'; i=0 '\000'; sum=1
+fill:173 < setup:259 < main:14 | j=2 '\002'; i=0 '\000'; sum=1
+fill:171 < setup:259 < main:14 | j=2 '\002'; i=0 '\000'; sum=3
+fill:170 < setup:259 < main:14 | i=0 '\000'; sum=3
+fill:171 < setup:259 < main:14 | j=-; i=1 '\001'; sum=3
+fill:172 < setup:259 < main:14 | j=0 '\000'; i=1 '\001'; sum=3
+fill:173 < setup:259 < main:14 | j=0 '\000'; i=1 '\001'; sum=3
+fill:171 < setup:259 < main:14 | j=0 '\000'; i=1 '\001'; sum=6
+fill:172 < setup:259 < main:14 | j=1 '\001'; i=1 '\001'; sum=6
+fill:173 < setup:259 < main:14 | j=1 '\001'; i=1 '\001'; sum=6
+fill:171 < setup:259 < main:14 | j=1 '\001'; i=1 '\001'; sum=10
+fill:172 < setup:259 < main:14 | j=2 '\002'; i=1 '\001'; sum=10
+fill:173 < setup:259 < main:14 | j=2 '\002'; i=1 '\001'; sum=10
+fill:171 < setup:259 < main:14 | j=2 '\002'; i=1 '\001'; sum=15
+fill:170 < setup:259 < main:14 | i=1 '\001'; sum=15
+fill:175 < setup:259 < main:14 | sum=15
+fill:176 < setup:259 < main:14 | sum=15
+setup:260 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+pick:187 < setup:260 < main:14 | s=->"AZ"; p=->3; n=-
+pick:188 < setup:260 < main:14 | s=->"AZ"; p=-; n=3
+pick:189 < setup:260 < main:14 | s=->"AZ"; p=-; n=3
+pick:188 < setup:260 < main:14 | s=->"Z"; p=-; n=68
+pick:189 < setup:260 < main:14 | s=->"Z"; p=-; n=68
+pick:188 < setup:260 < main:14 | s=->""; p=-; n=158
+pick:190 < setup:260 < main:14 | s=->""; p=-; n=158
+pick:191 < setup:260 < main:14 | s=-; p=-; n=158
+setup:261 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+fold:196 < setup:261 < main:14 | p=-; n=2 '\002'; shift=3 '\003'; h=305419896
+fold:197 < setup:261 < main:14 | t=-; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=305419896
+fold:198 < setup:261 < main:14 | t=2443359168; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=305419896
+fold:199 < setup:261 < main:14 | t=-; p=->"ab"; n=2 '\002'; shift=3 '\003'; h=2441534221
+fold:200 < setup:261 < main:14 | t=-; p=->"b"; n=2 '\002'; shift=3 '\003'; h=2441534221
+fold:197 < setup:261 < main:14 | t=-; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2441534221
+fold:198 < setup:261 < main:14 | t=2352404584; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2441534221
+fold:199 < setup:261 < main:14 | t=-; p=->"b"; n=1 '\001'; shift=3 '\003'; h=2367018428
+fold:200 < setup:261 < main:14 | t=-; p=->""; n=1 '\001'; shift=3 '\003'; h=2367018428
+fold:202 < setup:261 < main:14 | p=->""; n=0 '\000'; shift=3 '\003'; h=2367018428
+fold:203 < setup:261 < main:14 | p=->""; n=0 '\000'; shift=3 '\003'; h=2367018428
+setup:262 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "xy\000"}; n=-
+setup:263 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "cab"}; n=-
+sort:209 < setup:263 < main:14 | m=-; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:211 < setup:263 < main:14 | j=1 '\001'; m=0 '\000'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:212 < setup:263 < main:14 | j=1 '\001'; m=0 '\000'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:210 < setup:263 < main:14 | j=1 '\001'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:211 < setup:263 < main:14 | j=2 '\002'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:210 < setup:263 < main:14 | j=2 '\002'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:211 < setup:263 < main:14 | j=3 '\003'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:214 < setup:263 < main:14 | t=-; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:215 < setup:263 < main:14 | t=99 'c'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"cab"
+sort:216 < setup:263 < main:14 | t=99 'c'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"aab"
+sort:217 < setup:263 < main:14 | t=99 'c'; m=1 '\001'; i=0 '\000'; n=3 '\003'; a=->"acb"
+sort:208 < setup:263 < main:14 | i=0 '\000'; n=3 '\003'; a=->"acb"
+sort:209 < setup:263 < main:14 | m=-; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:211 < setup:263 < main:14 | j=2 '\002'; m=1 '\001'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:212 < setup:263 < main:14 | j=2 '\002'; m=1 '\001'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:210 < setup:263 < main:14 | j=2 '\002'; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:211 < setup:263 < main:14 | j=3 '\003'; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:214 < setup:263 < main:14 | t=-; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:215 < setup:263 < main:14 | t=99 'c'; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"acb"
+sort:216 < setup:263 < main:14 | t=99 'c'; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"abb"
+sort:217 < setup:263 < main:14 | t=99 'c'; m=2 '\002'; i=1 '\001'; n=3 '\003'; a=->"abc"
+sort:208 < setup:263 < main:14 | i=1 '\001'; n=3 '\003'; a=->"abc"
+sort:219 < setup:263 < main:14 | n=3 '\003'; a=->"abc"
+setup:264 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "abc"}; n=-
+setup:265 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "abc"}; n=-
+apply:224 < setup:265 < main:14 | b=4; a=9; f=&subtract; r=-
+subtract:180 < apply:224 < setup:265 < main:14 | b=4; a=9; r=-
+subtract:181 < apply:224 < setup:265 < main:14 | b=-; a=-; r=5
+apply:225 < setup:265 < main:14 | b=4; a=9; f=-; r=5
+apply:226 < setup:265 < main:14 | b=4; a=-; f=-; r=14
+setup:266 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "abc"}; n=-
+pass:232 < setup:266 < main:14 | b=8; a=-; f=&leaf
+pass:233 < setup:266 < main:14 | b=8; a=7; f=&leaf
+leaf:50 < pass:233 < setup:266 < main:14 | b=8; a=7; m=-
+leaf:51 < pass:233 < setup:266 < main:14 | b=-; a=7; m=8
+leaf:52 < pass:233 < setup:266 < main:14 | b=-; a=7; m=8
+leaf:53 < pass:233 < setup:266 < main:14 | b=-; a=7; m=-
+pass:234 < setup:266 < main:14 | b=8; a=-; f=-
+setup:267 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "abc"}; n=-
+setup:268 < main:14 | it={tag = 0 '\000', value = 60000, at = {x = 300, y = 200}, name = "abc"}; n=-

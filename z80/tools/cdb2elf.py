@@ -150,6 +150,12 @@ def split_top(s):
     return out
 
 
+def read_level(text):
+    """SDCC のブロックの深さ「<深さ>_<番号>」。同じブロックの途中の宣言から後ろは、番号が増える"""
+    level, _, number = text.partition("_")
+    return int(level), int(number or 0)
+
+
 def parse_symbol(body):
     """S: / F: 行の本体：name({size}type),space,onstack,offset[,regs]"""
     m = re.match(r"([^(]+)\(\{(\d+)\}([^)]*)\),(.*)$", body)
@@ -164,7 +170,7 @@ def parse_symbol(body):
     sym = {"key": base_name(name), "size": size, "type": typ, "space": parts[0] or "Z",
            "onstack": num(1), "offset": num(2), "regs": []}
     level, block = name.split("$")[-2:] if name.count("$") >= 2 else ("0", "0")
-    sym["level"], sym["block"] = int(level.split("_")[0]), int(block) if block.isdigit() else 0
+    sym["level"], sym["block"] = read_level(level), int(block) if block.isdigit() else 0
     if parts[0].startswith("R") and len(parts) > 3 and parts[3].startswith("["):
         sym["regs"] = [r for r in parts[3].strip("[]").split(",") if r]
     sym["scope"], sym["owner"], sym["name"] = split_name(sym["key"])
@@ -889,7 +895,7 @@ class Unwind:
         return out
 
     def changed(self, addr):
-        """addr の命令が値を変えるレジスタの組の集合（関数の呼び出しでは空）"""
+        """addr の命令が値を変えるレジスタの集合。1 バイトごとの名前で返す（関数の呼び出しでは空）"""
         if addr not in self._changed:
             insn, state = self.insn(addr), State()
             state.regs = {reg: ("value", reg) for reg in state.regs}
@@ -897,7 +903,20 @@ class Unwind:
                 state.regs["bc"] = None
             elif self.successors(addr) == [addr + len(insn)] and insn[0] != 0xCD and insn[0] & 0xC7 not in (0xC4, 0xC7):
                 self.step(state, insn)
-            self._changed[addr] = {reg for reg, value in state.regs.items() if value != ("value", reg)}
+            pairs = {reg for reg, value in state.regs.items() if value != ("value", reg)}
+            op = insn[1] if insn[0] in (0xDD, 0xFD) and insn[1] & 0xC7 == 0x46 else insn[0]  # ld r, (ix+d)
+            if op == 0x10:
+                one = "b"
+            elif op == 0xCB:
+                one = "bcdehl a"[insn[1] & 7]
+            elif 0x40 <= op < 0x80 or op & 0xC6 == 0x04 or op & 0xC7 == 0x06:
+                one = "bcdehl a"[op >> 3 & 7]
+            elif 0xB8 <= op < 0xC0 or op in (0xFE, 0xB7, 0xA7, 0x37, 0x3F):  # cp、or a、and a、scf、ccf
+                one = "f"
+            else:
+                one = None
+            self._changed[addr] = {one} if one and pairs else {
+                name for name, (regnum, _) in BYTE_REGS.items() if REG_NAMES[regnum] in pairs}
         return self._changed[addr]
 
     def stack_register(self, addr):
@@ -1063,7 +1082,7 @@ class Unwind:
 # SDCC の .cdb には、変数ごとに場所が 1 つしか書かれず、その場所が有効な範囲も書かれない。レジスタや、計算の
 # 途中の値を置くスタックの場所は、ほかの値にも使われるので、範囲の外で読むと誤った値になる。また、初期値の
 # ある static 変数を持つ関数では、スタック上の配列などの位置が実際の命令と違う。
-# そこで、SDCC の中間コード（--dump-i-code の .dumprange・.dumppack・.dumprassgn・.dumpraw1 と、
+# そこで、SDCC の中間コード（--dump-i-code の .dumpraw1・.dumploop・.dumplospre・.dumprange・.dumprassgn と、
 # --i-code-in-asm で .lst に入るコメント）から、場所と範囲を読む。範囲の外では、GDB は <optimized out> と表示する。
 
 # 一時変数：番号、{ sir@ 元の変数の、SDCC が付けた名前}、[場所]
@@ -1109,7 +1128,7 @@ class Function:
         self.stack = {}      # (変数の名前, ブロックの番号) → スタック上の位置
         self.defs = {}       # (変数の名前, ブロックの番号) → 最適化の前に、値を決めていた中間コードの番号の集合
         self.dropped = {}    # メモリーに置く変数の名前 → 最適化で消えた代入の、直前の中間コードの番号の集合
-        self.levels = {}     # ブロックの番号 → 深さ
+        self.levels = {}     # ブロックの番号 → 深さ（read_level）
         self.returns = ""    # 戻り値の型
         self.live = None     # 中間コードごとの、直前と直後に値が要る一時変数の集合
 
@@ -1177,7 +1196,7 @@ class Function:
         """ブロックとその中のブロックのコードの範囲"""
         inside = {block}
         for other in sorted(b for b in self.levels if b > block):
-            if self.levels[other] <= self.levels.get(block, 0):
+            if self.levels[other] <= self.levels.get(block, (0, 0)):
                 break
             inside.add(other)
         found = [r for code, r in zip(self.codes, self.ranges()) if code.block in inside and r[0] is not None]
@@ -1212,16 +1231,16 @@ def read_functions(stem):
         m = re.match(r"_%s_(\w+)_\d+_(\d+)$" % func, rname)
         return (m.group(1), int(m.group(2))) if m else (rname, 0)
 
-    raw, before, after, packed, final = (read(suffix) for suffix in (
-        ".dumpraw1", ".dumplospre", ".dumprange", ".dumppack", ".dumprassgn"))
+    raw, loops, before, after, final = (read(suffix) for suffix in (
+        ".dumpraw1", ".dumploop", ".dumplospre", ".dumprange", ".dumprassgn"))
     for func, codes in final.items():
         info = functions[func] = Function()
         info.codes = codes
-        for dump in (raw, before, after, packed):
-            for code in dump.get(func, ()):
-                for temp, rname, _ in code.temps:
-                    if rname:
-                        info.names[temp] = variable(func, rname)
+        # 最適化の後の中間コードでは、一時変数に、別の変数の名前が付いていることがある
+        for code in raw.get(func, ()):
+            for temp, rname, _ in code.temps:
+                if rname:
+                    info.names[temp] = variable(func, rname)
         # ブロックの最後の文の後の goto は、行がその文と同じで、ブロックが外側になる。その行で止まったときに、
         # 外側のブロックの同じ名前の変数を表示しないように、文のブロックに入れる。
         blocks = {}
@@ -1249,10 +1268,18 @@ def read_functions(stem):
                 if len(code.uses) == 1:
                     info.names.setdefault(code.uses[0], (code.stores, 0))
             last = code.key if code.key in kept else last
+        # ループの中で値が変わる変数は、ループの前で別の一時変数に写して、ループの中ではそちらを使う。元の代入が
+        # 最適化で消えていれば、同じ行にある、写す中間コードが、代わりに値を決める。
+        first = {code.key for code in raw.get(func, ())}
+        copied = {(info.names[code.result], code.line): code.key for code in loops.get(func, ())
+                  if code.key in kept - first and code.copies and code.result in info.names
+                  and info.names.get(code.uses[0]) == info.names[code.result]}
         for code in raw.get(func, ()):
-            moved = code.key not in kept and code.copies and info.names.get(code.uses[0]) == info.names.get(code.result)
-            if code.result in info.names and not moved:
-                info.defs.setdefault(info.names[code.result], set()).add(code.key)
+            name = info.names.get(code.result)
+            moved = code.key not in kept and code.copies and info.names.get(code.uses[0]) == name
+            if name and not moved:
+                key = code.key if code.key in kept else copied.get((name, code.line), code.key)
+                info.defs.setdefault(name, set()).add(key)
         for code in codes:
             info.returns = info.returns or code.returns
             for temp, _, places in code.temps:
@@ -1279,9 +1306,9 @@ def read_functions(stem):
                 for key in keys:
                     functions[func].addresses.setdefault(key, addr - start)
                 keys = []
-                m = re.search(r"\tC\$\S+\$\d+\$(\d+)_\d+\$(\d+)\t", line)
+                m = re.search(r"\tC\$\S+\$\d+\$(\d+_\d+)\$(\d+)\t", line)
                 if m:
-                    functions[func].levels[int(m.group(2))] = int(m.group(1))
+                    functions[func].levels[int(m.group(2))] = read_level(m.group(1))
             m = re.search(r"\t\.module (\S+)|; Function (\w+)$", line)
             if m and m.group(1):
                 module = m.group(1)
@@ -1358,10 +1385,15 @@ class LocalVariables:
         """一時変数 temp に変数の値がある命令と、そのときの場所：[(先頭, 末尾の次, DWARF の式)]
 
         temps は、同じ変数の一時変数。命令を順にたどり、値を決めた後、値がどこに残っているかを調べる。
-        SDCC は、関数を呼び出す間などに、レジスタの値をスタックに退避する（push）。
-        値がある場所は、レジスタの組ごとに "reg" と、退避した場所（CFA からの距離）の集合で表す。"""
+        SDCC は、関数を呼び出す間などに、レジスタの値をスタックに退避する（push）。退避した値を別のレジスタに
+        取り出して、すぐに戻すこともある（スタックの、その下の値を読むため）。
+        値がある場所は、レジスタの組ごとに、"reg"・退避した場所（CFA からの距離）・取り出したレジスタの組の集合で表す。"""
         places = self.info.places[temp]
-        pairs = sorted({REG_NAMES[BYTE_REGS[p][0]] for p in places if p in BYTE_REGS})
+        regs = {REG_NAMES[BYTE_REGS[p][0]]: set() for p in places if p in BYTE_REGS}  # レジスタの組 → 使うレジスタ
+        for place in places:
+            if place in BYTE_REGS:
+                regs[REG_NAMES[BYTE_REGS[place][0]]].add(place)
+        pairs = sorted(regs)
         nowhere, fresh = (frozenset(),) * (len(pairs) + 1), (frozenset(("reg",)),) * (len(pairs) + 1)
         ranges = [(self.start + b, self.start + e) if b is not None else None for b, e in self.info.ranges()]
         needed = set()                 # SDCC が値を残している命令
@@ -1400,18 +1432,23 @@ class LocalVariables:
             changed, sp = self.unwind.changed(addr), self.unwind.depth(addr)
             sp_after = self.unwind.depth(target)
             call = insn[0] == 0xCD or insn[0] & 0xC7 in (0xC4, 0xC7)
+            pushes, stacks = self.unwind.stack_register(addr) or (None, None)
             for pair, where in zip(pairs, state):
-                stacked = {n for n in where if n != "reg" and sp_after is not None and n <= sp_after}
+                stacked = {n for n in where if isinstance(n, int) and sp_after is not None and n <= sp_after}
                 keep = "reg" in where
-                if self.unwind.stack_register(addr) == (True, pair) and keep and sp is not None:
+                taken = set() if call else {
+                    reg for reg in where - {"reg"} if reg in REG_NAMES and not changed & self._bytes(reg)}
+                if pushes and (keep if stacks == pair else stacks in where) and sp is not None:
                     stacked.add(sp + 2)
-                elif self.unwind.stack_register(addr) == (False, pair):
+                elif stacks == pair and pushes is False:
                     keep = sp in where
+                elif pushes is False and sp in where:
+                    taken.add(stacks)
                 elif call:  # 退避せずに呼び出し、後で使うなら、呼び出す関数はこのレジスタを変えない
                     keep = keep and (pair == "ix" or not stacked and target in needed)
-                elif pair in changed:
+                elif regs[pair] & changed:
                     keep = False
-                out.append(frozenset(stacked | ({"reg"} if keep else set())))
+                out.append(frozenset(stacked | taken | ({"reg"} if keep else set())))
             return tuple(out) + state[len(pairs):] if all(out) else nowhere
 
         todo = [a for a in list(entering) + list(falling) + list(looping) if a in self.unwind.states]
@@ -1470,10 +1507,10 @@ class LocalVariables:
             for begin, end, called in spans:
                 where = {}
                 for pair, found in zip(pairs, state):
-                    stacked = sorted(n for n in found if n != "reg")
+                    stacked = sorted(n for n in found if isinstance(n, int))
                     where[pair] = stacked[0] if stacked and (called or "reg" not in found) else "reg"
-                    if called and where[pair] == "reg" and pair != "ix":
-                        where = None  # 呼び出した関数が、レジスタを変えているかもしれない
+                    if where[pair] == "reg" and (called and pair != "ix" or "reg" not in found):
+                        where = None  # 呼び出した関数がレジスタを変えているかもしれないか、別のレジスタに取り出した間
                         break
                 if where is None:
                     continue
@@ -1483,6 +1520,11 @@ class LocalVariables:
                     else:
                         out.append(piece)
         return out
+
+    @staticmethod
+    def _bytes(pair):
+        """レジスタの組 → 1 バイトごとの名前"""
+        return {name for name, (regnum, _) in BYTE_REGS.items() if REG_NAMES[regnum] == pair}
 
     def _loaded(self, i, pairs, ranges, fresh, nowhere):
         """i 番目の中間コードが決める一時変数の値が、pairs のレジスタに入った後の命令と、そのときの場所
@@ -1494,19 +1536,18 @@ class LocalVariables:
             if ranges[j] is None or temp not in self.info.live[j][0] & self.info.live[j][1]:
                 break
             if ranges[j][0] < ranges[j][1]:
-                moved = self._moved(*ranges[j], pairs)
+                moved = self._moved(*ranges[j], temp)
                 if moved != ranges[j][0]:
                     return moved, fresh
                 break
         written, addr = set(), begin
         while addr < end:
             insn = self.unwind.insn(addr)
-            written |= {"af", "de", "hl"} if insn[0] == 0xCD else self.unwind.changed(addr)  # 関数の戻り値
+            written |= set("adehl") if insn[0] == 0xCD else self.unwind.changed(addr)  # 関数の戻り値
             addr += len(insn)
-        kept = {place for use in code.uses for place in self.info.places.get(use, ())
-                if place in BYTE_REGS and REG_NAMES[BYTE_REGS[place][0]] not in written}
-        rest = {p for p in self.info.places[temp] if p in BYTE_REGS and REG_NAMES[BYTE_REGS[p][0]] not in written}
-        if code.receives or set(pairs) <= written or (begin == end or written & set(pairs)) and rest <= kept:
+        kept = {place for use in code.uses for place in self.info.places.get(use, ())} - written
+        regs = {p for p in self.info.places[temp] if p in BYTE_REGS}
+        if code.receives or regs <= written or (begin == end or written & regs) and regs - written <= kept:
             return end, fresh
         # 値を退避する push が、割り当てたレジスタの代わりに、計算した結果のレジスタを直接退避するとき
         pushed, depth = self.unwind.stack_register(end), self.unwind.depth(end)
@@ -1514,17 +1555,22 @@ class LocalVariables:
             return end + len(self.unwind.insn(end)), (frozenset((depth + 2,)),) + fresh[1:]
         return end, nowhere
 
-    def _moved(self, begin, end, pairs):
-        """begin 〜 end の命令が、変えないはずの pairs のレジスタの値を変えるとき、最後に変える命令の次を返す。
+    def _moved(self, begin, end, temp):
+        """begin 〜 end の命令が、変えないはずの temp のレジスタの値を変えるとき、最後に変える命令の次を返す。
 
         値を入れる命令は、SDCC の最適化で、次の中間コードの命令の後ろに移ることがある。"""
+        regs = {p for p in self.info.places[temp] if p in BYTE_REGS}
+        pairs = {REG_NAMES[BYTE_REGS[p][0]] for p in regs}
         state, addr, moved = State(), begin, begin
         state.regs = {reg: ("value", reg) for reg in state.regs}
         while addr < end:
             insn = self.unwind.insn(addr)
             if insn[0] == 0xCD or self.unwind.successors(addr) != [addr + len(insn)]:
                 return begin  # 呼び出し（前後で退避する）や分岐がある
+            changed = self.unwind.changed(addr)
             addr += len(insn)
+            if len(changed) == 1 and not changed & regs:
+                continue  # 同じ組の、もう 1 つのレジスタだけを変える
             before = [state.regs[p] for p in pairs]
             Unwind.step(state, insn)
             if before != [state.regs[p] for p in pairs]:
@@ -1756,8 +1802,10 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
 
             # 関数の中のブロックで宣言した変数。別のブロックの同じ名前の変数と区別できるように、範囲を付ける
             blocks = {}
+            if info:  # 行の深さは、次の文の深さになっていることがある
+                info.levels.update({sym["block"]: sym["level"] for sym in symbols if sym["block"]})
             for sym in symbols:
-                if info and sym["level"] > 1:
+                if info and sym["level"] >= (2, 0):
                     b, e = info.block_range(sym["block"])
                     if b < (e or fe - fs):
                         blocks[sym["block"]] = (fs + b, fs + e if e else fe)
@@ -1767,7 +1815,7 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
             parents = {}
             for inner, (b, e) in blocks.items():
                 outer = [(oe - ob, o) for o, (ob, oe) in blocks.items()
-                         if o < inner and ob <= b and e <= oe and info.levels.get(o, 0) < info.levels.get(inner, 0)]
+                         if o < inner and ob <= b and e <= oe and info.levels.get(o, (0, 0)) < info.levels.get(inner, (0, 0))]
                 parents[inner] = min(outer)[1] if outer else None
             write_variables(None, fs, fe)
             cu.end_children()
@@ -2040,7 +2088,9 @@ def write_gdb_script(path, elf, tdesc, port, gdb, python, unwind):
     if os.name == "nt":
         relay = " ".join('"%s"' % arg.replace("\\", "/") for arg in command)
     else:
-        relay = " ".join(shlex.quote(arg) for arg in command)
+        # Core の GDB は、GDB と一緒に入れた Python とライブラリを使うように、環境変数を設定してある（fetch-tools.sh）。
+        # 別の版の Python は、これを引き継ぐと起動できない
+        relay = "unset PYTHONHOME LD_LIBRARY_PATH; exec " + " ".join(shlex.quote(arg) for arg in command)
     rows = "".join("    (0x%04x, 0x%04x, 0x%04x, %r, %r, %r, %r, %r),\n" % row for row in unwind.rows)
     # その文字コードで書けない文字（説明の日本語など）は ? にする
     with open(path, "w", newline="\n", encoding=gdb_encoding(gdb), errors="replace") as f:

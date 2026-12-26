@@ -10,7 +10,7 @@ jobs:
         os: [windows-2025, macos-15, ubuntu-24.04]
         ids:
           - none unwinder late-calls djnz tail-lib pointer-call stack-offset arg-offset cdb-offset spill loop-counter moved-copy inner-goto
-          - blocks live stale-copy incomplete type-long type-float type-array type-pointer type-struct return-type sp ix hex-empty upload-noise
+          - blocks live stale-copy incomplete type-long type-float type-array type-pointer type-struct return-type sp ix half loop-copy scope-level late-scope hex-empty upload-noise
           - parent ipv6 sha256 tools-tmp tools-ignore sha1 rom-tmp rom-retry rom-stop rom-silent disconnect gdb-mame midi alsa
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

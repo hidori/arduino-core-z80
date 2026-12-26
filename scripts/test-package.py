@@ -57,9 +57,10 @@ INDEX = "package_z80core_index.json"
 OLD_VERSION = "0.0.0"
 SERVER_PORT = 8765
 WINDOWS = os.name == "nt"
-# 「書き込み」で表示されるもの：コマンド、CP/M のファイル名、終わるときの速度。最後の 1 つは、GitHub Actions の
-# Windows など、画面の明るさの調整ができないグラフィックスで、MAME が表示するもの
-UPLOAD_OUTPUT = (r'run-cpm\.(sh|bat)" "--mame=|A:\w+\.COM$|^Average speed: '
+# 「書き込み」で表示されるもの：コマンド、CP/M のファイル名、終わるときの速度、書き込みの後のポート（Arduino CLI が
+# 表示する）。最後の 1 つは、GitHub Actions の Windows など、画面の明るさの調整ができないグラフィックスで、MAME が
+# 表示するもの
+UPLOAD_OUTPUT = (r'run-cpm\.(sh|bat)" "--mame=|A:\w+\.COM$|^Average speed: |^New upload port: '
                  r"|device does not support full screen gamma correction\.$")
 
 
