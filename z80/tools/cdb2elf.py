@@ -1840,7 +1840,8 @@ def convert(ihx, out, cdb_path, adb_paths, noi_path, finder):
         if sym["scope"] == "F" and addr is not None and sym["owner"] in module_file:
             statics.setdefault(module_file[sym["owner"]], {})[sym["name"]] = (
                 sym["name"], addr, sym["size"], "object", base <= addr < code_end)
-    local_symbols = []
+    # GDB は、ブレークポイントの命令（RST 08h）の飛び先をこの名前で探し、なければ、デバッグを始めるたびに警告を表示する
+    local_symbols = [("_break_handler", 0x0008, 0, "none", False)]
     for fname in sorted(statics):
         local_symbols.append((finder.find(fname), 0, 0, "file", False))
         local_symbols += [v for _, v in sorted(statics[fname].items())]

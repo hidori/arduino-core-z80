@@ -426,9 +426,16 @@ class Relay:
     SP = 10
     # .gdb が接続の直後に送る要求。cdb2elf.py が調べた、ソースのない関数への jp のアドレスと、ソースのある範囲
     TAILS, SOURCES = b"qz80core.tails:", b"qz80core.sources:"
+    # GDB に渡すレジスタ定義（.gdb が MAME に使うものと同じ）。MAME の定義は、名前が違うので GDB が受け付けず、
+    # デバッグを始めるたびに警告を表示する。MAME は、定義を要求されるまでレジスタの要求に答えないので、
+    # 要求は MAME に渡し、答えだけを差し替える
+    DEFINITION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mame-z80.xml")
+    READ_DEFINITION = b"qXfer:features:read:target.xml:"
 
     def __init__(self, gdb, mame):
         self.gdb, self.mame = gdb, mame
+        with open(self.DEFINITION, "rb") as f:
+            self.definition = f.read()
         self.closed = False          # GDB が切断したか、プログラムの終了を求めた
         self.request = None          # GDB が答えを待っている要求
         self.received = b""          # GDB から届いて、まだ渡していないもの
@@ -568,6 +575,8 @@ class Relay:
                             except StopIteration as last:
                                 self.work = None
                                 data += packet(last.value)
+                        elif (self.request or b"").startswith(self.READ_DEFINITION):
+                            data += self.reply[:m.start()] + packet(self._definition(self.request))
                         else:
                             data += self.reply[:m.end()]
                         self.reply = rest
@@ -586,6 +595,13 @@ class Relay:
     def _mame_ended(self):
         """MAME が切断した"""
         self.closed = True
+
+    def _definition(self, request):
+        """レジスタ定義の要求（READ_DEFINITION）への答え"""
+        offset, length = (int(x, 16) for x in request.split(b":")[-1].split(b","))
+        part = self.definition[offset:offset + length // 2]
+        part = re.sub(rb"[#$}*]", lambda m: b"}" + bytes([m.group()[0] ^ 0x20]), part)
+        return (b"m" if offset + length // 2 < len(self.definition) else b"l") + part
 
     def _reply(self, request):
         """MAME の代わりに出す答え"""
@@ -616,9 +632,7 @@ class Link(Relay):
     正常終了すると、エラーを出さずにデバッグを終える。接続を切ったり、このスクリプトが先に終わったり
     すると、終わったデバッグが IDE の一覧に残り、「デバッグを停止」でも消せなくなる（IDE 2.3.11）。"""
 
-    # GDB に渡すレジスタ定義（.gdb が MAME に使うものと同じ）
-    DEFINITION = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mame-z80.xml")
-    # その定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
+    # レジスタ定義の順で、PC だけが D000h（.gdb が CP/M の起動を待つアドレス）。MAME と同じ、
     # PC までの 12 個にする（途中で MAME の代わりに答えるとき、GDB は長さが違うとエラーにする）
     REGISTERS = b"0000" * 11 + b"00d0"
     # .gdb の z80core-connected が送る要求。終わることを知らせる接続のポートを答える
@@ -629,8 +643,6 @@ class Link(Relay):
         self.boot = True             # CP/M の起動待ち（.gdb の最初の続行）が終わっていない
         self.launched = False        # その後、IDE がプログラムの実行を始めた
         self.asked = time.monotonic()    # GDB が最後に要求した時刻
-        with open(self.DEFINITION, "rb") as f:
-            self.definition = f.read()
         self.notice = socket.socket()    # 終わることを GDB に知らせる接続（.gdb の z80core-connected）
         self.notice.bind(("127.0.0.1", 0))
         self.notice.listen(1)
@@ -693,11 +705,8 @@ class Link(Relay):
             return b"00" * int(request.split(b",")[1], 16)
         if request.startswith(b"qSupported"):
             return b"PacketSize=1000;qXfer:features:read+"
-        if request.startswith(b"qXfer:features:read:target.xml:"):
-            offset, length = (int(x, 16) for x in request.split(b":")[-1].split(b","))
-            part = self.definition[offset:offset + length // 2]
-            part = re.sub(rb"[#$}*]", lambda m: b"}" + bytes([m.group()[0] ^ 0x20]), part)
-            return (b"m" if offset + length // 2 < len(self.definition) else b"l") + part
+        if request.startswith(self.READ_DEFINITION):
+            return self._definition(request)
         if command in (b"!", b"D", b"G", b"H", b"M", b"P", b"T", b"X", b"Z", b"z") or \
                 request.startswith((b"qRcmd,", b"qSymbol:")):
             return b"OK"

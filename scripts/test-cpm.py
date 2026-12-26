@@ -763,6 +763,8 @@ class Tester:
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    cwd=out, timeout=150)
                 output = r.stdout.decode("utf-8", "replace")
+                if re.search("warning|警告", output):
+                    raise Failure("GDB が警告を表示しました\n%s" % tail(output))
                 # countdown() の 2 回目のループの先頭まで進む
                 line = step_line("        result = n;")
                 check_patterns(output, [r"^Breakpoint \d+, setup \(\) at .*Step\.ino:\d+",

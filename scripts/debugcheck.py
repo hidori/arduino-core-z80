@@ -583,9 +583,13 @@ class DebugSession:
         return line
 
     def _flush(self):
-        for l in self.out.lines:
-            self._log("< " + l)
+        lines = list(self.out.lines)
         self.out.lines.clear()
+        for l in lines:
+            self._log("< " + l)
+        for l in lines:           # IDE の「デバッグ コンソール」に、赤い字で表示される
+            if l.startswith('&"') and re.search("warning|警告", l):
+                raise DebugError("GDB が警告を表示しました：%s" % l)
 
     def wait_stop(self, timeout):
         """次の停止を待つ。CP/M の起動待ち（D000h の一時ブレークポイント）での停止は、

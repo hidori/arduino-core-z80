@@ -345,6 +345,36 @@ async function expand(group, value) {
   throw new Error(`${group} に ${value} がありません：${await variables()}`);
 }
 
+/** 「デバッグ コンソール」を、下から上まで読み、赤い字（GDB と拡張のエラーと警告）がないことを確かめる。
+ * 一覧は、見えている行だけが作られる */
+async function checkConsole() {
+  const list = page.locator('#debug-console');
+  if (!await list.isVisible()) await page.locator('#shell-tab-debug-console').click({ timeout: 8000 });
+  await sleep(1000);
+  const box = await list.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const lines = new Set(), red = new Set();
+  for (let top = 1, i = 0; top > 0; i++) {
+    if (i > 300) throw new Error('デバッグ コンソールを上まで読めません');
+    const now = await page.evaluate(() => ({
+      top: Math.max(...[...document.querySelectorAll('#debug-console *')].map(e => e.scrollTop)),
+      rows: [...document.querySelectorAll('#debug-console [class*="theia-console-"]')]
+        .map(e => ({ line: e.innerText.trim(), red: !!e.closest('.theia-console-error') })),
+    }));
+    for (const row of now.rows) {
+      lines.add(row.line);
+      if (row.red) red.add(row.line);
+    }
+    top = now.top;
+    await page.mouse.wheel(0, -100);
+    await sleep(300);
+  }
+  const all = [...lines].join('\n');
+  if (!/Temporary breakpoint 1, /.test(all)) throw new Error('デバッグ コンソールを読めません：\n' + all.slice(-1500));
+  if (red.size) throw new Error('デバッグ コンソールに、エラーか警告があります：\n' + [...red].join('\n'));
+  return `${lines.size} 行`;
+}
+
 /** 「停止」：MAME が終わり、一覧にデバッグが残らない */
 async function stop() {
   await press('Stop');
@@ -444,6 +474,7 @@ async function sketchItems() {
     shown.push(await expand('Static', /tab_calls: ?0/));
     return shown.join('、');
   });
+  await item('「デバッグ コンソール」に、エラーと警告がない', checkConsole);
   await item('停止すると、MAME が終わる', stop);
   // 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める。Core のファイルを変えると、
   // 次の検証か書き込みまで言語サーバーが起動できないので、インストールした後の確認が済んでから変える
@@ -524,6 +555,7 @@ async function debugItems() {
     await sleep(4000);
     await paused(inSetup);
   });
+  await item('「デバッグ コンソール」に、エラーと警告がない（2）', checkConsole);
   await item('停止すると、MAME が終わる（2）', stop);
   await item('コンパイルしたファイルをスケッチのフォルダに保存する', async () => {
     await page.locator('#theia-main-content-panel .monaco-editor .view-line').first().click({ timeout: 8000 });
