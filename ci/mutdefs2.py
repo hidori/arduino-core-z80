@@ -107,6 +107,7 @@ M.update({
  'label-place': ("位置のないラベルの前では、条件が成り立たないときも if の中の行で止まる", [(P, "                known = next((j for j in range(end, len(self.codes)) if self.codes[j].key in self.addresses), end)\n", "                known = end\n")], {}, [STEPS, '行の対応/Step']),
  'join-line': ("ループを抜けた直後に、通っていない else の中の行で止まる", [(P, "            return code.label and code.label not in loops\n", "            return False\n")], {}, [STEPS, '行の対応/Step']),
  'pass-stop': ("ラベルの前に加わった命令で止まり、ラベルに来たときにブレークポイントで止まらない", [(P, "                    passing.add(begin)\n", "                    pass\n")], {}, ['デバッグ/ステップオーバーとステップアウト', '行の対応/Step']),
+ 'early-count': ("前の文の途中で ++ が終わっているときに、増えた後の値を表示する", [(P, "        for temp, begin, end in self.info.early.values():\n", "        for temp, begin, end in ():\n")], {}, [STEPS]),
  'user-level': ("変数を使っているブロックの深さを直さない", [(P, "                if user in marked and used in declared:", "                if False:")], {}, [STEPS]),
  'late-block': ("文の後の宣言の初期値を入れるコードを、その変数のブロックに入れない", [(P, "            while inner > block and i >= 0", "            while False and i >= 0")], {}, [STEPS]),
  'unused-block': ("コードのないブロックの変数も書く", [(P, "                if any(block == c.block or block in c.mentions for c in info.raw):", "                if True:")], {}, [STEPS]),

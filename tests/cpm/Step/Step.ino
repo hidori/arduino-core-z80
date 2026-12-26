@@ -545,6 +545,16 @@ int16_t left(uint8_t a, uint8_t n)
     return i + n;
 }
 
+/* result への代入の途中で、次の文の ++ が終わっている。++ の行で止まったときに、増えた後の値を表示しない */
+int16_t ahead(void)
+{
+    int16_t i = 0;
+    do {
+        result = 98;
+    } while (++i < 2);
+    return i;
+}
+
 void setup(void)
 {
     item_t it = {0, 0, {0, 0}, ""};
@@ -602,6 +612,7 @@ void setup(void)
     report(inside(4, 2));
     report(left(2, 5));
     report(left(1, 5));
+    report(ahead());
     report(self(6));
     report(mark(64));
     p_termcpm();

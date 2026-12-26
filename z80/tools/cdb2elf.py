@@ -1260,6 +1260,7 @@ class Function:
         self.jumps = {}      # 関数の先頭からの位置 → その位置にある、関数の中へのジャンプ命令の、行き先のラベルの番号
         self.memory = {}     # 関数の先頭からの位置 → その位置の命令が読み書きする、メモリーに置く変数の名前
         self.after = {}      # 関数の先頭からの位置 → その次の命令の位置
+        self.early = {}      # 前の文の命令の間で、値を決めていることがある中間コード → (一時変数, 元の位置, 移した位置)
         self.leaves = {}     # 関数の先頭からの位置 → その位置にある、関数の外へのジャンプ命令と ret が、無条件かどうか
         self.tails = set()   # 関数の外への無条件のジャンプ命令（関数の呼び出しと ret をまとめたもの）の、関数の先頭からの位置
         self.closing = None  # } の行の命令（ret など）の、関数の先頭からの位置
@@ -1488,6 +1489,8 @@ class Function:
             if i != here and name in code.memory:
                 for c in self.codes[i + 1:here + 1]:
                     if c.key in self.addresses:
+                        first = self.early.get(c.key, (None, self.addresses[c.key]))[1]
+                        self.early[c.key] = c.result, first, self.after[offset]
                         self.addresses[c.key] = self.after[offset]
 
     def ranges(self):
@@ -1919,6 +1922,13 @@ class LocalVariables:
                 continue  # 使わない上位のバイトの計算が、最適化で消えている
             if places and not {"remat", "err"} & set(places):
                 found += self._track(temp, temps, valid[temp])
+        for temp, begin, end in self.info.early.values():
+            # その文で止まったとき（最初の命令の前）は、もう値が変わっているので、表示しない（例：global = 0; i++; の i++）
+            begin = temp in temps and self._first_write(self.start + begin, self.start + end, self.info.places[temp])
+            if begin:
+                end += self.start + len(self.unwind.insn(self.start + end))
+                found = [(b, e, expr) for first, last, expr in found
+                         for b, e in ((first, min(last, begin)), (max(first, end), last)) if b < e]
         if onstack:
             for begin, end in self._spans(valid[None]):
                 for b, e in sorted([f[:2] for f in found] + late):
@@ -1929,6 +1939,19 @@ class LocalVariables:
                 if begin < end:
                     found += self._stack(self._cfa_offset(offset), begin, end)
         return sorted(found)
+
+    def _first_write(self, begin, end, places):
+        """begin 〜 end で、places（レジスタか、スタックの上の場所）のどれかを変える最初の命令の、次の命令。なければ None"""
+        cells = self._cells(places)
+        while begin < end:
+            insn = self.unwind.insn(begin)
+            after = begin + len(insn)
+            stored = len(insn) > 2 and insn[0] == 0xDD and (0x70 <= insn[1] <= 0x77 or insn[1] in (0x34, 0x35, 0x36, 0xCB)) \
+                and insn[2] - (insn[2] & 0x80) * 2 in cells
+            if stored or self._written(begin, after) & set(places):
+                return after
+            begin = after
+        return None
 
     def _spans(self, valid):
         """中間コードの位置の集合 → 命令の範囲：[(先頭, 末尾の次)]。関数の先頭の、中間コードのない命令も入れる"""
