@@ -149,9 +149,8 @@ async function readPopups() {
     if (seen.has(popup)) continue;
     seen.add(popup);
     log('     表示：' + popup);
-    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない。言語サーバーとの通信のエラーは、起動に
-    // 失敗したとき（sketchItems を参照）などに出る。言語サーバーが動くことは、languageServer で確かめる
-    const other = /downloads?\.arduino|AVR|built-?in|updates|^Error communicating with the language server/i.test(popup)
+    // IDE に最初から入っているものの更新や取得の知らせは、Core と関係がない
+    const other = /downloads?\.arduino|AVR|built-?in|updates/i.test(popup)
       || killedUpload && /^Upload error/.test(popup);
     if (/unexpectedly|failed|error/i.test(popup) && !other) errors.push(popup);
   }
@@ -201,15 +200,10 @@ async function openTab(widget, tab) {
   await sleep(2500);
 }
 
-/** 補完などをする言語サーバーが動く。言語サーバーは、ウィンドウごとに起動し、スケッチをビルドできたら clangd を起動する */
-async function languageServer(before) {
-  await until('スケッチの補完などをする clangd が起動する', async () => programs('clangd').length > before, 120000);
-  await sleep(5000);
-  if (programs('clangd').length <= before) throw new Error('スケッチの補完などをする clangd が終わりました');
-}
-
-/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ */
+/** スケッチブックの一覧から開く（別のウィンドウで開く）。ボードは、ウィンドウごとに選ぶ。ボードを選ぶと、補完などをする
+ * 言語サーバーが起動し、スケッチをビルドできたら clangd を起動する */
 async function openSketch(name) {
+  const before = programs('clangd').length;
   await openTab('#arduino-sketchbook-widget', '#shell-tab-arduino-sketchbook-widget');
   await page.locator('#arduino-sketchbook-widget').getByText(name, { exact: true }).first().dblclick({ timeout: 20000 });
   page = await until(`${name} のウィンドウが開く`, async () => {
@@ -231,7 +225,9 @@ async function openSketch(name) {
     await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
     await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
   }
+  await until('スケッチの補完などをする clangd が起動する', async () => programs('clangd').length > before, 120000);
   await sleep(5000);
+  if (programs('clangd').length <= before) throw new Error('スケッチの補完などをする clangd が終わりました');
 }
 
 function checkOutput(all) {
@@ -420,16 +416,11 @@ async function installItems(url) {
     if (!fs.existsSync(path.join(deps, 'packages'))) throw new Error('インストールのときに、ツールが取得されていません：' + deps);
     await readPopups();
   });
-  // 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める
-  const cores = path.join(data, 'packages', 'Z80Core', 'hardware', 'z80');
-  fs.writeFileSync(path.join(cores, fs.readdirSync(cores)[0], 'boards.local.txt'),
-    `cpm.menu.mamedebug.none.upload.mame_flags=-inipath "${ini}"\n`);
 }
 
 async function sketchItems() {
   await required('multi_file-1 を開いて、ボードを選ぶ', () => openSketch('multi_file-1'));
   await item('multi_file-1 を検証する', verify);
-  await item('multi_file-1 を書き込む', () => upload('multi_file-1'));
   await item('2 つ目のタブのブレークポイントで止まり、Global と Static の変数が見える', async () => {
     await page.locator('#theia-main-content-panel .p-TabBar-tab:visible', { hasText: 'tab-2.c' }).first().click({ timeout: 8000 });
     await sleep(3000);
@@ -445,29 +436,19 @@ async function sketchItems() {
     return shown.join('、');
   });
   await item('停止すると、MAME が終わる', stop);
-  // どの Core でも、インストールした後に IDE を起動し直すまでは、言語サーバーは起動に失敗する（IDE の不具合）
-  await required('IDE を起動し直すと、スケッチの補完も使える', async () => {
-    const ide = app.process();
-    await Promise.race([app.close().catch(() => { }), sleep(15000)]);
-    await until('IDE が終わる', async () => ide.exitCode !== null || ide.signalCode, 15000);
-    await launch();
-    await languageServer(0);
-  });
-  await required('StdLib を開いて、ボードを選ぶ', async () => {
-    const before = programs('clangd').length;
-    await openSketch('StdLib');
-    await languageServer(before);
-  });
+  // 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める。Core のファイルを変えると、
+  // 次の検証か書き込みまで言語サーバーが起動できないので、インストールした後の確認が済んでから変える
+  const cores = path.join(data, 'packages', 'Z80Core', 'hardware', 'z80');
+  fs.writeFileSync(path.join(cores, fs.readdirSync(cores)[0], 'boards.local.txt'),
+    `cpm.menu.mamedebug.none.upload.mame_flags=-inipath "${ini}"\n`);
+  await item('multi_file-1 を書き込む', () => upload('multi_file-1'));
+  await required('StdLib を開いて、ボードを選ぶ', () => openSketch('StdLib'));
   await item('StdLib を検証する', verify);
   await item('StdLib を書き込む', () => upload('StdLib'));
 }
 
 async function debugItems() {
-  await required('Debug を開いて、ボードを選ぶ', async () => {
-    const before = programs('clangd').length;
-    await openSketch('Debug');
-    await languageServer(before);
-  });
+  await required('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
   await item('Debug を検証する', verify);
   await item('デバッグを開始すると、ブレークポイントで止まる', async () => {
     await breakpoint(19);
