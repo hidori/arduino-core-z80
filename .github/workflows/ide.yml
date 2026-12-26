@@ -90,7 +90,7 @@ jobs:
           ls -l "$ide"
           echo "IDE=$ide" >>"$GITHUB_ENV"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix playwright "playwright@$PLAYWRIGHT_VERSION"
-          echo "NODE_PATH=$PWD/playwright/node_modules" >>"$GITHUB_ENV"
+          echo "NODE_PATH=$(node -p 'path.resolve("playwright/node_modules")')" >>"$GITHUB_ENV"
       # 後のステップで起動するプログラムは、日本語版の Windows と同じ文字コードで動く
       - if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
@@ -113,9 +113,7 @@ jobs:
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node scripts/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
-      # IDE と MAME の画面と、IDE のログ（ROM とディスクイメージは入らない）
       - if: always() && steps.cpu.outputs.tested == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: log-ide-${{ inputs.os }}
-          path: ${{ runner.temp }}/ide-test/out
+        run: |
+          python=python3; [ "$RUNNER_OS" != Windows ] || python=python
+          PYTHONUTF8=1 $python ci/img.py "$RUNNER_TEMP/ide-test/out"
