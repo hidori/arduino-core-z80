@@ -234,7 +234,9 @@ async function openSketch(name) {
 }
 
 function checkOutput(all) {
-  const wrong = all.split('\n').filter(line => /error|warning|failed|エラー|警告|失敗/i.test(line));
+  // GitHub Actions の Windows など、画面の明るさの調整ができないグラフィックスでは、MAME がそのことを表示する
+  const wrong = all.split('\n').filter(line => /error|warning|failed|エラー|警告|失敗/i.test(line)
+    && !(WINDOWS && /device does not support full screen gamma correction\.\s*$/.test(line)));
   if (wrong.length) throw new Error('出力にエラーか警告があります：\n' + all.slice(-2500));
 }
 
@@ -272,7 +274,8 @@ async function upload(name) {
 // ---------------------------------------------------------------------------
 // デバッグ
 
-const MARKS = ['codicon-debug-breakpoint', 'theia-debug-breakpoint', 'codicon-debug-stackframe']
+// 実行が止まっている行のブレークポイントは、stackframe-dot の印になる
+const MARKS = ['codicon-debug-breakpoint', 'theia-debug-breakpoint', 'codicon-debug-stackframe-dot']
   .map(name => `#theia-main-content-panel [class*="${name}"]:visible`).join(', ');
 
 /** 行番号の左を押して、ブレークポイントを置く（set が false なら外す） */
