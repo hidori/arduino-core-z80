@@ -733,6 +733,8 @@ function prepare() {
   fs.writeFileSync(config, 'board_manager:\n  additional_urls: []\n'
     + `directories:\n  data: "${slash(data)}"\n  user: "${slash(book)}"\n`);
   if (!WINDOWS) return;
+  // 「ドキュメント」がないと、IDE の中の arduino-cli が警告を出し、IDE はそれをエラーと見なして、起動が終わらない
+  fs.mkdirSync(path.join(home, 'Documents'));
   fs.mkdirSync(path.join(home, 'AppData', 'Local', 'Temp'), { recursive: true });
   fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true });
   // IDE は最初の起動で arduino:avr を入れ、そのドライバーの確認の画面で止まる。先に、ドライバーなしで入れておく

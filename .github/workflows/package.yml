@@ -74,7 +74,7 @@ jobs:
             grep -q 'HELLO, CP/M!' "$RUNNER_TEMP/build/HelloWorld.ino.com"
             rm -r "$RUNNER_TEMP/build"
           }
-          compile
+          ARDUINO_DIRECTORIES_USER=~/Arduino compile
           make deploy Z80CORE_ARDUINO15_DIR="$data"
           [ ! -e "$data"/packages/Z80Core/hardware/z80/*/tools/deps ]
           # コピーした Core だけを使う
