@@ -3,10 +3,14 @@
 //
 // 使い方：
 //   node extras/test-ide.js --ide <IDE の実行ファイル> --files <build-package.py の出力> --work <作業フォルダ>
+//   node extras/test-ide.js --ide <IDE の実行ファイル> --home <ユーザーのフォルダ> --book <スケッチブック> --work <作業フォルダ>
 //
+// - --files は、ボードマネージャで Core をインストールして、全部の項目を確かめる。--home は、make deploy などで
+//   入れてある Core で、入れ方によって変わる項目（検証と、デバッグの開始・停止）だけを確かめる。
 // - Node.js の Playwright（1.63.0 で確認）と Python 3 が要る。
 // - IDE と MAME のウィンドウが開く。Linux で画面がないときは、Xvfb とウィンドウマネージャーを使う。
-// - IDE の設定・スケッチブック・インストール先は、<作業フォルダ> の home/ に作る（手元の設定は変えない）。
+// - --files のとき、IDE の設定・スケッチブック・インストール先は、<作業フォルダ> の home/ に作る（手元の設定は変えない）。
+//   --home のときは、そのフォルダの IDE の設定を使い、スケッチブックに Debug を作る。
 //   結果（項目ごとの画面と、IDE のログ）は out/ に置く。
 // - 開始・停止を重ねる項目では、動いている MAME を数え、終わらせる。ほかの MAME が動いていると始めない。
 // - Arduino IDE 2.3.11 は、AMX のある CPU の Windows では、IDE の中の arduino-cli が壊れることがある
@@ -21,22 +25,22 @@ const ROOT = path.dirname(__dirname);
 const WINDOWS = process.platform === 'win32', MAC = process.platform === 'darwin';
 const PYTHON = WINDOWS ? 'python' : 'python3';
 const COMMAND_KEY = MAC ? 'Meta' : 'Control';
-const SKETCHES = ['multi_file-1', 'StdLib', 'Debug'];
 const BOARD = 'CP/M';
 
 const options = {};
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
-if (!options.ide || !options.files || !options.work) {
-  console.error('使い方: node test-ide.js --ide <IDE の実行ファイル> --files <フォルダ> --work <作業フォルダ>');
+if (!options.ide || !options.work || !(options.files || options.home && options.book)) {
+  console.error('使い方: node test-ide.js --ide <IDE の実行ファイル> --work <作業フォルダ> '
+    + '(--files <フォルダ> | --home <ユーザーのフォルダ> --book <スケッチブック>)');
   process.exit(2);
 }
 const work = path.resolve(options.work);
 // 空白と、英語以外の文字が入ったユーザー名
-const home = path.join(work, 'home', '山田 太郎');
+const home = path.resolve(options.home || path.join(work, 'home', '山田 太郎'));
 const out = path.join(work, 'out');
 const ini = path.join(work, 'ini');           // 「書き込み」の MAME が読む mame.ini
 // IDE の既定と違う場所のスケッチブック（IDE 2.3.11 の「デバッグの開始」は、この設定を使わない）
-const book = path.join(home, 'Sketches');
+const book = path.resolve(options.book || path.join(home, 'Sketches'));
 const data = path.join(home, ...(WINDOWS ? ['AppData', 'Local', 'Arduino15'] : MAC ? ['Library', 'Arduino15'] : ['.arduino15']));
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -501,7 +505,8 @@ async function sketchItems() {
   await item('StdLib を書き込む', () => upload('StdLib'));
 }
 
-async function debugItems() {
+/** Debug を検証して、デバッグを開始する */
+async function openDebug() {
   await required('Debug を開いて、ボードを選ぶ', () => openSketch('Debug'));
   await item('Debug を検証する', verify);
   await item('デバッグを開始すると、ブレークポイントで止まる', async () => {
@@ -511,6 +516,18 @@ async function debugItems() {
     await openTab('#debug', '#shell-tab-debug');
     await paused(inSetup, 60000);
   });
+}
+
+/** 入れてある Core（--home）で、入れ方によって変わる項目 */
+async function installedItems() {
+  await openDebug();
+  await item('「デバッグ コンソール」に、エラーと警告がない', checkConsole);
+  await item('停止すると、MAME が終わる', stop);
+  await Promise.race([app.close().catch(() => { }), sleep(15000)]);
+}
+
+async function debugItems() {
+  await openDebug();
   await item('ステップイン', async () => {
     await press('Step Into');
     await paused(/add@\S+ Debug\.ino ?13:/);
@@ -721,22 +738,26 @@ function serve() {
 function prepare() {
   if (mames().length) throw new Error('MAME が動いています。終わらせてから実行してください。');
   for (const folder of [out, ini, book]) fs.mkdirSync(folder, { recursive: true });
-  for (const name of SKETCHES) {
+  for (const name of options.home ? ['Debug'] : ['multi_file-1', 'StdLib', 'Debug']) {
     const target = path.join(book, name);
     fs.mkdirSync(target);
     for (const file of fs.readdirSync(path.join(ROOT, 'tests', 'cpm', name))) {
       if (/\.(ino|c|h|S)$/.test(file)) fs.copyFileSync(path.join(ROOT, 'tests', 'cpm', name, file), path.join(target, file));
     }
   }
-  fs.mkdirSync(path.join(home, '.arduinoIDE'));
   const config = path.join(home, '.arduinoIDE', 'arduino-cli.yaml'), slash = name => name.replace(/\\/g, '/');
-  fs.writeFileSync(config, 'board_manager:\n  additional_urls: []\n'
-    + `directories:\n  data: "${slash(data)}"\n  user: "${slash(book)}"\n`);
+  if (!options.home) {
+    fs.mkdirSync(path.dirname(config));
+    fs.writeFileSync(config, 'board_manager:\n  additional_urls: []\n'
+      + `directories:\n  data: "${slash(data)}"\n  user: "${slash(book)}"\n`);
+    // Windows で「ドキュメント」がないと、IDE の中の arduino-cli が警告を出し、IDE はそれをエラーと見なして、起動が終わらない
+    if (WINDOWS) {
+      for (const name of [['Documents'], ['AppData', 'Local', 'Temp'], ['AppData', 'Roaming']]) {
+        fs.mkdirSync(path.join(home, ...name), { recursive: true });
+      }
+    }
+  }
   if (!WINDOWS) return;
-  // 「ドキュメント」がないと、IDE の中の arduino-cli が警告を出し、IDE はそれをエラーと見なして、起動が終わらない
-  fs.mkdirSync(path.join(home, 'Documents'));
-  fs.mkdirSync(path.join(home, 'AppData', 'Local', 'Temp'), { recursive: true });
-  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true });
   // IDE は最初の起動で arduino:avr を入れ、そのドライバーの確認の画面で止まる。先に、ドライバーなしで入れておく
   const cli = path.join(path.dirname(options.ide), 'resources', 'app', 'lib', 'backend', 'resources', 'arduino-cli.exe');
   for (const args of [['core', 'update-index'], ['core', 'install', 'arduino:avr', '--skip-post-install']]) {
@@ -746,12 +767,16 @@ function prepare() {
 
 (async () => {
   prepare();
-  const url = await serve();
+  const url = options.files && await serve();
   await launch();
-  await installItems(url);
-  await sketchItems();
-  await debugItems();
-  await startItems();
+  if (url) {
+    await installItems(url);
+    await sketchItems();
+    await debugItems();
+    await startItems();
+  } else {
+    await installedItems();
+  }
   log(`\npassed: ${passed}, failed: ${failed.length}`);
   for (const name of failed) log(' ' + name);
   process.exit(failed.length ? 1 : 0);

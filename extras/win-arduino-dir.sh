@@ -30,24 +30,25 @@ if ! grep -qi microsoft /proc/version 2>/dev/null && [ -z "${WSL_DISTRO_NAME:-}"
 	exit 1
 fi
 
-# Windows のコマンドを実行して、標準出力を返す。使えないときは、理由を出して終わる。
+# Windows の PATH を引き継がない設定（/etc/wsl.conf の [interop] appendWindowsPath=false）の WSL では、PATH に
+# powershell.exe がないので、Windows の決まった場所のものを使う
+powershell=$(command -v powershell.exe) \
+	|| powershell=$(wslpath -u 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' 2>/dev/null) \
+	|| powershell=powershell.exe
+
+# 出力の文字コードを UTF-8 にする（既定は Windows の言語によって違い、日本語版では、日本語のフォルダ名が化ける）
+utf8='[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false;'
+
+# Windows の PowerShell で式を実行して、標準出力を返す。使えないときは、理由を出して終わる。
 run_windows() {
-	cmd=$1
-	shift
-	if ! command -v "$cmd" >/dev/null 2>&1; then
-		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の $cmd が PATH にありません。" >&2
-		echo "       WSL の設定（/etc/wsl.conf の [interop] appendWindowsPath）で、Windows の PATH を引き継がない設定になっている可能性があります。" >&2
-		manual "自動で探さずに済ませるには"
-		exit 1
-	fi
 	err=$(mktemp)
-	out=$("$cmd" "$@" 2>"$err" | tr -d '\r') || true
+	out=$("$powershell" -NoProfile -Command "$utf8 $1" 2>"$err" | tr -d '\r') || true
 	if [ -z "$out" ]; then
-		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の $cmd を実行できませんでした。" >&2
+		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の PowerShell を実行できませんでした: $powershell" >&2
 		if [ -s "$err" ]; then
-			echo "       （$cmd のエラー：$(tr -d '\r' <"$err" | tr '\n' ' ' | sed 's/ *$//')）" >&2
+			echo "       （エラー：$(tr -d '\r' <"$err" | tr '\n' ' ' | sed 's/ *$//')）" >&2
 		fi
-		echo "       WSL で Windows のプログラムを実行する機能（interop）が無効になっている可能性があります。" >&2
+		echo "       WSL で Windows のプログラムを実行する機能（interop）が無効か、C ドライブが WSL から見えない可能性があります。" >&2
 		manual "自動で探さずに済ませるには"
 		rm -f "$err"
 		exit 1
@@ -56,10 +57,7 @@ run_windows() {
 	printf '%s\n' "$out"
 }
 
-# 出力の文字コードを UTF-8 にする（既定は Windows の言語によって違い、日本語版では、日本語のフォルダ名が化ける）
-utf8='[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false;'
-
-userprofile=$(run_windows powershell.exe -NoProfile -Command "$utf8 \$env:USERPROFILE")
+userprofile=$(run_windows "\$env:USERPROFILE")
 
 config="$(wslpath -u "$userprofile")/.arduinoIDE/arduino-cli.yaml"
 dir=
@@ -70,7 +68,7 @@ if [ -f "$config" ]; then
 fi
 
 if [ -z "$dir" ]; then
-	dir="$(run_windows powershell.exe -NoProfile -Command "$utf8 [Environment]::GetFolderPath('$folder')")\\$name"
+	dir="$(run_windows "[Environment]::GetFolderPath('$folder')")\\$name"
 fi
 
 wslpath -u "$dir"

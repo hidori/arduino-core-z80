@@ -46,6 +46,7 @@ test:
 # tools/deps（この環境の OS 用の GDB など）はコピーしない。Windows 用の GDB は、ビルドのときに取得される。
 deploy:
 	@test -n "$(VENDOR)" -a -n "$(ARCH)" -a -n "$(VERSION)" || { echo "error: VENDOR / ARCH / VERSION が空です" >&2; exit 1; }
+	$(if $(Z80CORE_SKETCHBOOK_DIR),@echo "note: Z80CORE_SKETCHBOOK_DIR は使いません（Core は、スケッチブックではなく Arduino15 フォルダに入れます）。.env か環境変数から消せます。")
 	@set -e; \
 	data='$(Z80CORE_ARDUINO15_DIR)'; \
 	copy=; \

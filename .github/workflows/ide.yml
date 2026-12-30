@@ -113,9 +113,64 @@ jobs:
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node extras/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
+      # WSL 2 から make deploy で入れた Core。ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC、最初のビルドでの
+      # ツールの取得）で結果が変わる項目だけを、IDE の画面で確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
+      - name: WSL 2 の用意
+        id: wsl
+        if: (!cancelled()) && steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          python -c "import ctypes; k = ctypes.windll.kernel32; assert (k.GetACP(), k.GetOEMCP()) == (932, 932)"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+          Set-ItemProperty $key Personal '%USERPROFILE%\OneDrive\ドキュメント' -Type ExpandString
+          New-Item -ItemType Directory "$env:USERPROFILE\OneDrive\ドキュメント" | Out-Null
+          wsl --set-default-version 2
+          wsl --install Ubuntu-24.04 --no-launch --version 2
+          wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -q && apt-get install -yq make && useradd -m tester"
+          wsl -d Ubuntu-24.04 -u tester --cd $env:GITHUB_WORKSPACE -- cp -r . /home/tester/repository
+          Copy-Item -Recurse tools "$env:RUNNER_TEMP\tools"
+          & "$env:RUNNER_TEMP\tools\fetch-tools.bat" sdcc
+      - name: make deploy で入れた Core のテスト
+        if: (!cancelled()) && steps.wsl.outcome == 'success'
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $data = "$env:LOCALAPPDATA\Arduino15"; $core = "$data\packages\Z80Core\hardware\z80"
+          # 前の版の Core と、スケッチブックに入れた前の Core を、新しい Core に置き換える
+          function Deploy($book) {
+            New-Item -Force "$core\0.0.0\old", "$book\hardware\Z80Core\z80\old" | Out-Null
+            wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository -- make deploy
+            $got = (Get-ChildItem $core -Name) -join ' '
+            $want = (Select-String '^version=(.*)' platform.txt).Matches[0].Groups[1].Value
+            if ($got -ne $want -or !(Test-Path "$core\$want\boards.txt")) { throw "Core が違います：$got" }
+            if (Test-Path "$book\hardware\Z80Core\z80") { throw "スケッチブックに、前の Core が残っています：$book" }
+          }
+          # Arduino IDE の設定がないとき
+          if ([Environment]::GetFolderPath('MyDocuments') -notlike '*\ドキュメント') { throw '「ドキュメント」が日本語名ではありません' }
+          Deploy "$env:USERPROFILE\OneDrive\ドキュメント\Arduino"
+          # Arduino IDE の設定で、スケッチブックの場所を変えているとき（IDE は、デバッグの開始にはこの設定を使わない）。
+          # WSL は、Windows の PATH を引き継がない設定にする
+          $book = "$env:USERPROFILE\OneDrive\スケッチブック"; $config = "$env:USERPROFILE\.arduinoIDE\arduino-cli.yaml"
+          $cli = "$(Split-Path $env:IDE)\resources\app\lib\backend\resources\arduino-cli.exe"
+          & $cli config init --dest-file $config
+          & $cli config set directories.data $data --config-file $config
+          & $cli config set directories.user $book --config-file $config
+          wsl -d Ubuntu-24.04 -u root --exec bash -c "echo '[interop]' >>/etc/wsl.conf; echo appendWindowsPath=false >>/etc/wsl.conf"
+          wsl --terminate Ubuntu-24.04
+          wsl -d Ubuntu-24.04 -u tester --exec bash -c "! command -v powershell.exe"
+          Deploy $book
+          $env:PATH = "$env:RUNNER_TEMP\tools\deps\bin;$env:PATH"
+          node extras/test-ide.js --ide "$env:IDE" --home "$env:USERPROFILE" --book $book --work "$env:RUNNER_TEMP/ide-deploy"
       # IDE と MAME の画面と、IDE のログ（ROM とディスクイメージは入らない）
       - if: always() && steps.cpu.outputs.tested == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: log-ide-${{ inputs.os }}
-          path: ${{ runner.temp }}/ide-test/out
+          path: |
+            ${{ runner.temp }}/ide-test/out
+            ${{ runner.temp }}/ide-deploy/out

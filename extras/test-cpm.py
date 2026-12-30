@@ -1135,7 +1135,6 @@ class Tester:
                               "'\\\\AppData\\\\Local' if 'LocalApplicationData' in command else '')\n"
                               "code = 'utf-8' if 'OutputEncoding' in command and 'UTF8' in command else 'cp932'\n"
                               "sys.stdout.buffer.write((text + '\\r\\n').encode(code))\n" % home,
-            "cmd.exe": windows + "sys.stdout.buffer.write((%r + '\\r\\n').encode('cp932'))\n" % home,
             "wslpath": windows + "path = os.fsencode(sys.argv[2])\nassert path.startswith(b'C:'), path\n"
                        "sys.stdout.buffer.write(os.fsencode(%r) + path[2:].replace(b'\\\\', b'/') + b'\\n')\n" % drive,
             "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/1.2/boards.txt' ] || { echo 'Core がない' >&2; exit 1; }\n"
@@ -1154,7 +1153,9 @@ class Tester:
                 f.write(text)
             os.chmod(path, 0o755)
         env = {k: v for k, v in self.env.items() if not k.startswith("Z80CORE_")}
-        env.update(PATH=commands + os.pathsep + env["PATH"], WSL_DISTRO_NAME="test", PYTHONUTF8="1")
+        # WSL では、PATH にある本物の powershell.exe が使われないように外す
+        folders = [name for name in env["PATH"].split(os.pathsep) if not os.path.exists(os.path.join(name, "powershell.exe"))]
+        env.update(PATH=os.pathsep.join([commands] + folders), WSL_DISTRO_NAME="test", PYTHONUTF8="1")
         config = os.path.join(user, ".arduinoIDE", "arduino-cli.yaml")
         os.makedirs(os.path.dirname(config))
 
@@ -1175,25 +1176,36 @@ class Tester:
             got = files(core)
             others = " ".join(sorted(set(os.listdir(os.path.dirname(core))) - {"z80"}))
             books = " ".join(sorted(os.listdir(os.path.dirname(copy))))
-            # 前の Core が残っていると伝えるのは、残っているときだけ
+            # 前の Core が残っていると伝えるのは、入れ替えに失敗して、残っているときだけ
             told = "そのまま残っています" in output
             if ((r.returncode == 0) != (core_files is want if ok is None else ok) or got != core_files or others != rest
-                    or books != book or told != (core_files is before and "クローン" not in output)
+                    or books != book or told != (core_files is before and ok is None)
                     or (text or "") not in output or (not text and "error" in output)):
                 raise Failure("%s：make deploy の結果が違います（終了コード %d、Core の違い：%s、残ったフォルダ：%s、"
                               "スケッチブック：%s）\n%s" % (
                                   case, r.returncode, " ".join(sorted(got ^ core_files)) or "なし", others or "なし",
                                   books or "なし", tail(output)))
 
-        # IDE の設定がないときは、既定の場所。前の make deploy がスケッチブックに入れた Core は、残さない
-        write(os.path.join(default[1], "hardware", "Z80Core", "z80", "old"))
-        os.makedirs(default[0])
-        r = subprocess.run(["make", "-s", "deploy"], cwd=source, env=dict(env, MV_FAIL="", RM_FAIL=""),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if (r.returncode != 0 or files(default[0]) != {"packages/Z80Core/hardware/z80/" + name for name in want}
-                or files(default[1])):
-            raise Failure("IDE の設定がないとき：make deploy の結果が違います（%s）\n%s" % (
-                " ".join(sorted(files(user))), tail(r.stdout.decode("utf-8", "replace"))))
+        # IDE の設定がないときは、既定の場所。前の make deploy がスケッチブックに入れた Core は、残さない。
+        # WSL の設定によっては、PATH に Windows のものがない。そのときは、Windows の決まった場所の powershell.exe を使う。
+        # .env に前の変数（Z80CORE_SKETCHBOOK_DIR）が残っていれば、使わないことを知らせる
+        powershell = os.path.join(drive, "Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        os.makedirs(os.path.dirname(powershell))
+        for case, setting in (("PATH に powershell.exe があるとき", ""), ("PATH に powershell.exe がないとき", default[1])):
+            if setting:
+                os.rename(os.path.join(commands, "powershell.exe"), powershell)
+            shutil.rmtree(default[0], ignore_errors=True)
+            os.makedirs(default[0])
+            write(os.path.join(default[1], "hardware", "Z80Core", "z80", "old"))
+            with open(os.path.join(source, ".env"), "w", encoding="utf-8") as f:
+                f.write("Z80CORE_SKETCHBOOK_DIR=%s\n" % setting)
+            r = subprocess.run(["make", "-s", "deploy"], cwd=source, env=dict(env, MV_FAIL="", RM_FAIL=""),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = r.stdout.decode("utf-8", "replace")
+            if (r.returncode != 0 or files(default[0]) != {"packages/Z80Core/hardware/z80/" + name for name in want}
+                    or files(default[1]) or ("Z80CORE_SKETCHBOOK_DIR は使いません" in output) != bool(setting)):
+                raise Failure("IDE の設定がなく、%s：make deploy の結果が違います（%s）\n%s" % (
+                    case, " ".join(sorted(files(user))), tail(output)))
         with open(config, "w", encoding="utf-8") as f:
             f.write("directories:\n  data: C:\\データ\n  user: C:\\スケッチ\n")
         for path in (os.path.dirname(core), os.path.dirname(copy)):
@@ -1228,6 +1240,10 @@ class Tester:
                 os.rmdir(copy)
         os.symlink(source, copy)
         deploy("コピー元と同じフォルダがあるとき", before, text="リポジトリのクローン", ok=False, book="z80")
+        # WSL の設定で Windows のプログラムを実行できないときは、何も変えずに、フォルダを指定する方法を知らせる
+        with open(powershell, "wb") as f:
+            f.write(b"MZ\0\n")
+        deploy("Windows のプログラムを実行できないとき", before, text="export Z80CORE_ARDUINO15_DIR=", ok=False, book="z80")
 
     def check_user_settings(self, sketch):
         """利用者の設定（platform.local.txt、boards.local.txt、GDB の設定、環境変数）があっても、このテストの結果は変わらず、
