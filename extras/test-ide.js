@@ -35,7 +35,8 @@ const work = path.resolve(options.work);
 const home = path.join(work, 'home', '山田 太郎');
 const out = path.join(work, 'out');
 const ini = path.join(work, 'ini');           // 「書き込み」の MAME が読む mame.ini
-const book = path.join(home, ...(process.platform === 'linux' ? ['Arduino'] : ['Documents', 'Arduino']));
+// IDE の既定と違う場所のスケッチブック（IDE 2.3.11 の「デバッグの開始」は、この設定を使わない）
+const book = path.join(home, 'Sketches');
 const data = path.join(home, ...(WINDOWS ? ['AppData', 'Local', 'Arduino15'] : MAC ? ['Library', 'Arduino15'] : ['.arduino15']));
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -727,14 +728,13 @@ function prepare() {
       if (/\.(ino|c|h|S)$/.test(file)) fs.copyFileSync(path.join(ROOT, 'tests', 'cpm', name, file), path.join(target, file));
     }
   }
-  if (!WINDOWS) return;
-  // IDE は、フォルダの場所を環境変数からではなく OS から調べるので、設定ファイルで指定する
-  fs.mkdirSync(path.join(home, 'AppData', 'Local', 'Temp'), { recursive: true });
-  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true });
   fs.mkdirSync(path.join(home, '.arduinoIDE'));
   const config = path.join(home, '.arduinoIDE', 'arduino-cli.yaml'), slash = name => name.replace(/\\/g, '/');
   fs.writeFileSync(config, 'board_manager:\n  additional_urls: []\n'
     + `directories:\n  data: "${slash(data)}"\n  user: "${slash(book)}"\n`);
+  if (!WINDOWS) return;
+  fs.mkdirSync(path.join(home, 'AppData', 'Local', 'Temp'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true });
   // IDE は最初の起動で arduino:avr を入れ、そのドライバーの確認の画面で止まる。先に、ドライバーなしで入れておく
   const cli = path.join(path.dirname(options.ide), 'resources', 'app', 'lib', 'backend', 'resources', 'arduino-cli.exe');
   for (const args of [['core', 'update-index'], ['core', 'install', 'arduino:avr', '--skip-post-install']]) {

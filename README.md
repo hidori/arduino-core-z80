@@ -96,11 +96,14 @@ Homebrew や MSYS2 をインストールする必要はなく、管理者の権�
 - Core を更新しても、ツールの版が同じならダウンロードし直さない。
 - Linux では、`curl` と `unzip` コマンド、OpenGL と libgomp のライブラリが必要（Ubuntu・Debian では `sudo apt install curl unzip libgl1 libegl1 libgomp1`）。
 
-#### 手動でコピーした Core がある場合
+#### 手動で入れた Core がある場合
 
-スケッチブックフォルダに `hardware/Z80Core/z80` があると、ボードマネージャでインストールした Core より優先して使われる。
-ボードマネージャの Core を使うときは、インストールする前に、このフォルダを削除する
-（残っていると、`arduino-cli core install` は「Platform 'Z80Core:z80' not found」と表示して失敗する）。
+次のフォルダに、手動で入れた Core（`make deploy` でコピーしたものも含む）があるときは、ボードマネージャでインストールする前に削除する。
+
+- スケッチブックフォルダの `hardware/Z80Core/z80`：残っていると、`arduino-cli core install` は「Platform 'Z80Core:z80' not found」と表示して失敗する。
+- Arduino15 フォルダの `packages/Z80Core/hardware/z80`：同じ版が残っていると、「already installed」と表示して、何もインストールしない。
+
+両方に Core があるときは、Arduino15 フォルダの Core が使われる。ただし、版が同じときは、スケッチブックフォルダの Core が使われる。
 
 ### 2. ROM の取得
 
@@ -209,18 +212,10 @@ MAME のウィンドウを閉じると、デバッグも終わる。
 
 「デバッグの開始」で「Error getting Debug info: Unknown FQBN: unknown package Z80Core」と表示されるときは、次のどちらかを確かめる。
 
-- 「検証・コンパイル」も失敗する：Core がスケッチブックフォルダの `hardware/Z80Core/z80` にない。入れ直して、IDE を起動し直す。
-- 「検証・コンパイル」は成功する：スケッチブックフォルダが既定の場所（Windows と macOS は「ドキュメント」の `Arduino`、Linux は `~/Arduino`）ではない。
-  Arduino IDE 2.3.11 は、デバッグを始めるときに、IDE の「スケッチブックの場所」の設定を使わないため、スケッチブックフォルダに入れた Core を見つけられない。次のどれかで直し、IDE を起動し直す。
-  - IDE の「スケッチブックの場所」を既定の場所に戻し、Core もその下に入れる。
-  - Arduino15 フォルダ（Windows は `%LOCALAPPDATA%\Arduino15`、macOS は `~/Library/Arduino15`、Linux は `~/.arduino15`）の `arduino-cli.yaml` に、スケッチブックフォルダを書く（ファイルがなければ作る）。
-
-    ```yaml
-    directories:
-      user: <スケッチブックフォルダ>
-    ```
-
-  - 環境変数 `ARDUINO_CONFIG_FILE` に、IDE の設定ファイル（Windows は `%USERPROFILE%\.arduinoIDE\arduino-cli.yaml`、macOS と Linux は `~/.arduinoIDE/arduino-cli.yaml`）のフルパスを指定する。
+- 「検証・コンパイル」も失敗する：Core が入っていない。入れ直して、IDE を起動し直す。
+- 「検証・コンパイル」は成功する：Core を、既定と違う場所のスケッチブックフォルダに入れている。
+  Arduino IDE 2.3.11 は、デバッグを始めるときに、IDE の「スケッチブックの場所」の設定を使わない。
+  「[スケッチブックの場所を変えている場合](#スケッチブックの場所を変えている場合)」のとおり、Core を Arduino15 フォルダに移す。IDE の設定は変えなくてよい。
 
 #### コマンドラインでデバッグする
 
@@ -386,7 +381,7 @@ Core に同梱しているので、インストールは不要（`#include <bdos
 | Python 3 のコマンド | `tools.mame.python` | `Z80CORE_PYTHON` | 一緒にインストールされた Python 3、なければ Linux / macOS では `python3`、Windows では `python`、なければ `py -3` | MAME での実行、IDE でのデバッグ、GDB 用の ELF の作成、テスト |
 | GDB（IDE のデバッグ） | `debug.cortex-debug.custom.gdbPath` | － | 一緒にインストールされた GDB、なければ Core の `tools/deps/bin/z80-unknown-elf-gdb` | IDE でのデバッグ |
 | GDB（テスト） | － | `Z80CORE_GDB` | 最初のビルドのときに取得した GDB | テスト |
-| `make deploy`（WSL から Windows 側のスケッチブックへ Core をコピー）の配置先（WSL のパス） | － | `Z80CORE_SKETCHBOOK_DIR` | Arduino IDE の設定から自動検出 | `make deploy` |
+| `make deploy`（WSL から、Windows 版 Arduino IDE に Core をコピー）の Arduino15 フォルダ（WSL のパス） | － | `Z80CORE_ARDUINO15_DIR` | Arduino IDE の設定から自動検出 | `make deploy` |
 
 ROM フォルダには、MAME の既定のレイアウト（`<ROM フォルダ>/rc2014pro/24886009.bin`）で ROM を置く。CP/M 2.2 のシステムトラックも同じ場所（`<ROM フォルダ>/rc2014pro/cpm22-systrack.bin`）に置く。
 
@@ -461,7 +456,6 @@ SDCC、MAME、Python 3 をインストールし、PATH に追加しておく。P
 GDB は、最初のビルドのときに Core の `tools/deps` に取得する。
 
 Arduino IDE は、起動したときに Core を読み込む。IDE を開いたまま Core を入れたり、更新したりしたときは、IDE を起動し直す。
-スケッチブックフォルダを IDE の既定の場所から変えているときは、「[Arduino IDE でデバッグする](#arduino-ide-でデバッグする)」の設定が要る。
 
 ### Linux / macOS
 
@@ -483,6 +477,29 @@ cd /d "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
 tools\fetch-rc2014.bat
 tools\fetch-tools.bat gdb
 ```
+
+### スケッチブックの場所を変えている場合
+
+スケッチブックフォルダが既定の場所（Windows と macOS は「ドキュメント」の `Arduino`、Linux は `~/Arduino`）でないときは、スケッチブックフォルダの代わりに、Arduino15 フォルダの `packages/Z80Core/hardware/z80/0.0.1` にクローンする（`0.0.1` は `platform.txt` の版）。
+スケッチブックフォルダに入れた Core があれば、削除する。
+
+- Windows：`%LOCALAPPDATA%\Arduino15\packages\Z80Core\hardware\z80\0.0.1`
+- macOS：`~/Library/Arduino15/packages/Z80Core/hardware/z80/0.0.1`
+- Linux：`~/.arduino15/packages/Z80Core/hardware/z80/0.0.1`
+
+ここはボードマネージャが Core を入れる場所なので、ボードマネージャで Core を更新・削除すると、フォルダごと消える。Core を変更するときは、別の場所にクローンしたものを変更して、ここにコピーする。
+
+### WSL から Windows 版の Arduino IDE に入れる
+
+WSL のリポジトリで実行する。
+
+```sh
+make deploy
+```
+
+Windows の Arduino15 フォルダの `packages/Z80Core/hardware/z80/<版>` にコピーする。スケッチブックの場所には関係なく、デバッグできる。
+スケッチブックフォルダに、前に `make deploy` でコピーした Core が残っていれば、削除する（`Z80CORE_ARDUINO15_DIR` を指定したときは、削除しない）。
+どちらかのフォルダにリポジトリのクローンがあるときは、何も変えずに、エラーで終わる。
 
 ## テスト
 

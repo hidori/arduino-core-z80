@@ -1,19 +1,26 @@
 #!/bin/sh
-# Windows 版 Arduino IDE のスケッチブックフォルダを WSL のパスで出力する。
+# Windows 版 Arduino IDE の Arduino15 フォルダ（data）か、スケッチブックフォルダ（user）を WSL のパスで出力する。
+#
+#   win-arduino-dir.sh data|user
 #
 # 1. Arduino IDE 2.x の設定（%USERPROFILE%\.arduinoIDE\arduino-cli.yaml）の
-#    directories.user を使う。
-# 2. 設定がなければ「ドキュメント」フォルダ配下の Arduino を使う。
+#    directories.data か directories.user を使う。
+# 2. 設定がなければ、%LOCALAPPDATA%\Arduino15 か、「ドキュメント」フォルダ配下の Arduino を使う。
 #
-# 失敗したときは、理由と、自動で探さずに済ませる方法（環境変数か .env の Z80CORE_SKETCHBOOK_DIR）を出す。
+# 失敗したときは、理由と、自動で探さずに済ませる方法（環境変数か .env の Z80CORE_ARDUINO15_DIR）を出す。
 
 set -eu
 
-# スケッチブックフォルダを指定する方法（環境変数と .env の 2 つ）
+case $1 in
+data) folder=LocalApplicationData name=Arduino15 ;;
+user) folder=MyDocuments name=Arduino ;;
+esac
+
+# Arduino15 フォルダを指定する方法（環境変数と .env の 2 つ）
 manual() {
-	echo "       $1、Z80CORE_SKETCHBOOK_DIR にスケッチブックフォルダ（例：/mnt/c/Users/<ユーザー名>/Documents/Arduino）を指定してください。" >&2
-	echo "       - 環境変数：export Z80CORE_SKETCHBOOK_DIR=<フォルダ>" >&2
-	echo "       - .env（リポジトリ直下。.env.example をコピーして作る）：Z80CORE_SKETCHBOOK_DIR=<フォルダ>" >&2
+	echo "       $1、Z80CORE_ARDUINO15_DIR に Arduino15 フォルダ（例：/mnt/c/Users/<ユーザー名>/AppData/Local/Arduino15）を指定してください。" >&2
+	echo "       - 環境変数：export Z80CORE_ARDUINO15_DIR=<フォルダ>" >&2
+	echo "       - .env（リポジトリ直下。.env.example をコピーして作る）：Z80CORE_ARDUINO15_DIR=<フォルダ>" >&2
 }
 
 # WSL でなければ、Windows 側のフォルダは探せない
@@ -28,7 +35,7 @@ run_windows() {
 	cmd=$1
 	shift
 	if ! command -v "$cmd" >/dev/null 2>&1; then
-		echo "error: スケッチブックフォルダを自動で探せません: Windows の $cmd が PATH にありません。" >&2
+		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の $cmd が PATH にありません。" >&2
 		echo "       WSL の設定（/etc/wsl.conf の [interop] appendWindowsPath）で、Windows の PATH を引き継がない設定になっている可能性があります。" >&2
 		manual "自動で探さずに済ませるには"
 		exit 1
@@ -36,7 +43,7 @@ run_windows() {
 	err=$(mktemp)
 	out=$("$cmd" "$@" 2>"$err" | tr -d '\r') || true
 	if [ -z "$out" ]; then
-		echo "error: スケッチブックフォルダを自動で探せません: Windows の $cmd を実行できませんでした。" >&2
+		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の $cmd を実行できませんでした。" >&2
 		if [ -s "$err" ]; then
 			echo "       （$cmd のエラー：$(tr -d '\r' <"$err" | tr '\n' ' ' | sed 's/ *$//')）" >&2
 		fi
@@ -58,13 +65,12 @@ config="$(wslpath -u "$userprofile")/.arduinoIDE/arduino-cli.yaml"
 dir=
 
 if [ -f "$config" ]; then
-	dir=$(sed -n '/^directories:/,/^[^[:space:]]/s/^[[:space:]]\{1,\}user:[[:space:]]*//p' "$config" \
+	dir=$(sed -n "/^directories:/,/^[^[:space:]]/s/^[[:space:]]\{1,\}$1:[[:space:]]*//p" "$config" \
 		| tr -d "\r\"'" | head -n 1)
 fi
 
 if [ -z "$dir" ]; then
-	docs=$(run_windows powershell.exe -NoProfile -Command "$utf8 [Environment]::GetFolderPath('MyDocuments')")
-	dir="$docs\\Arduino"
+	dir="$(run_windows powershell.exe -NoProfile -Command "$utf8 [Environment]::GetFolderPath('$folder')")\\$name"
 fi
 
 wslpath -u "$dir"

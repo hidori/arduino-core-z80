@@ -1105,33 +1105,40 @@ class Tester:
                 raise Failure("%s：make から渡る環境変数が違います\n%s" % (case, tail("\n".join(got))))
 
     def check_deploy(self):
-        """make deploy（WSL から Windows 側のスケッチブックへ Core をコピーする）"""
+        """make deploy（WSL から Windows 側の Arduino15 へ Core をコピーする）"""
         out = os.path.join(self.work, "deploy")
         shutil.rmtree(out, ignore_errors=True)
         source, drive, commands = (os.path.join(out, name) for name in ("repository", "drive", "bin"))
         # 手元の .env の配置先に触れないように、複製で実行する
         os.makedirs(os.path.join(source, "extras"))
         shutil.copy(os.path.join(ROOT, "Makefile"), source)
-        shutil.copy(os.path.join(ROOT, "extras", "win-sketchbook-dir.sh"), os.path.join(source, "extras"))
-        want = {name if "." in name or name == "LICENSE" else name + "/file" for name in build_package.CORE_FILES}
+        shutil.copy(os.path.join(ROOT, "extras", "win-arduino-dir.sh"), os.path.join(source, "extras"))
+        want = {"1.2/" + (name if "." in name or name == "LICENSE" else name + "/file")
+                for name in build_package.CORE_FILES}
         for name in want:
-            os.makedirs(os.path.dirname(os.path.join(source, name)), exist_ok=True)
-            with open(os.path.join(source, name), "w") as f:
-                f.write("new " + name)
+            path = os.path.join(source, name[4:])
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write("version=1.2\n")
         # Windows のコマンドの代わり。日本語版の Windows と同じく、出力の文字コードは、指定しなければ CP932。
         # cp は、コピーの間も前の Core があることを確かめる。mv と rm は、MV_FAIL と RM_FAIL の名前のフォルダでは
         # 失敗する（Windows で、使用中のファイルがあるとき）
-        home, book = "C:\\Users\\十河 表", os.path.join(drive, "Users", "十河 表", "ドキュメント", "Arduino")
-        core = os.path.join(book, "hardware", "Z80Core", "z80")
+        home, user = "C:\\Users\\十河 表", os.path.join(drive, "Users", "十河 表")
+        # IDE の設定がないときと、あるときの、Arduino15 とスケッチブック
+        default = os.path.join(user, "AppData", "Local", "Arduino15"), os.path.join(user, "ドキュメント", "Arduino")
+        custom = os.path.join(drive, "データ"), os.path.join(drive, "スケッチ")
+        core, copy = (os.path.join(top, "Z80Core", *names, "z80") for top, names in (
+            (os.path.join(custom[0], "packages"), ["hardware"]), (os.path.join(custom[1], "hardware"), [])))
         windows = "#!%s\nimport os, sys\ncommand = ' '.join(sys.argv[1:])\n" % sys.executable
         scripts = {
-            "powershell.exe": windows + "text = %r + ('\\\\ドキュメント' if 'MyDocuments' in command else '')\n"
+            "powershell.exe": windows + "text = %r + ('\\\\ドキュメント' if 'MyDocuments' in command else "
+                              "'\\\\AppData\\\\Local' if 'LocalApplicationData' in command else '')\n"
                               "code = 'utf-8' if 'OutputEncoding' in command and 'UTF8' in command else 'cp932'\n"
                               "sys.stdout.buffer.write((text + '\\r\\n').encode(code))\n" % home,
             "cmd.exe": windows + "sys.stdout.buffer.write((%r + '\\r\\n').encode('cp932'))\n" % home,
             "wslpath": windows + "path = os.fsencode(sys.argv[2])\nassert path.startswith(b'C:'), path\n"
                        "sys.stdout.buffer.write(os.fsencode(%r) + path[2:].replace(b'\\\\', b'/') + b'\\n')\n" % drive,
-            "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/boards.txt' ] || { echo 'Core がない' >&2; exit 1; }\n"
+            "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/1.2/boards.txt' ] || { echo 'Core がない' >&2; exit 1; }\n"
                   "exec /bin/cp \"$@\"\n" % (out, core),
             "mv": "#!/bin/sh\ncase \" $MV_FAIL \" in *\" $(basename \"$1\") \"*) echo 'Permission denied' >&2; exit 1 ;; esac\n"
                   "exec /bin/mv \"$@\"\n",
@@ -1148,40 +1155,79 @@ class Tester:
             os.chmod(path, 0o755)
         env = {k: v for k, v in self.env.items() if not k.startswith("Z80CORE_")}
         env.update(PATH=commands + os.pathsep + env["PATH"], WSL_DISTRO_NAME="test", PYTHONUTF8="1")
-        config = os.path.join(drive, "Users", "十河 表", ".arduinoIDE", "arduino-cli.yaml")
+        config = os.path.join(user, ".arduinoIDE", "arduino-cli.yaml")
         os.makedirs(os.path.dirname(config))
-        os.makedirs(book)
 
-        def deploy(case, core_files, rest="", mv="", rm="", text=None):
-            """make deploy の後に、Core のファイルが core_files で、隣に残るフォルダが rest であること。text は、失敗か
-            警告のときの案内"""
+        def files(top):
+            return {os.path.relpath(os.path.join(d, f), top) for d, _, names in os.walk(top) for f in names}
+
+        def write(*paths):
+            for path in paths:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").close()
+
+        def deploy(case, core_files, rest="", mv="", rm="", text=None, ok=None, book=""):
+            """make deploy の後に、Core のファイルが core_files で、隣に残るフォルダが rest、スケッチブックの
+            hardware/Z80Core に残るフォルダが book であること。text は、失敗か警告のときの案内"""
             r = subprocess.run(["make", "-s", "deploy"], cwd=source, env=dict(env, MV_FAIL=mv, RM_FAIL=rm),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             output = r.stdout.decode("utf-8", "replace")
-            got = {os.path.relpath(os.path.join(d, f), core) for d, _, files in os.walk(core) for f in files}
+            got = files(core)
             others = " ".join(sorted(set(os.listdir(os.path.dirname(core))) - {"z80"}))
+            books = " ".join(sorted(os.listdir(os.path.dirname(copy))))
             # 前の Core が残っていると伝えるのは、残っているときだけ
             told = "そのまま残っています" in output
-            if ((r.returncode == 0) != (core_files is want) or got != core_files or others != rest
-                    or told != (core_files is before) or (text or "") not in output or (not text and "error" in output)):
-                raise Failure("%s：make deploy の結果が違います（終了コード %d、Core の違い：%s、残ったフォルダ：%s）\n%s" % (
-                    case, r.returncode, " ".join(sorted(got ^ core_files)) or "なし", others or "なし", tail(output)))
+            if ((r.returncode == 0) != (core_files is want if ok is None else ok) or got != core_files or others != rest
+                    or books != book or told != (core_files is before and "クローン" not in output)
+                    or (text or "") not in output or (not text and "error" in output)):
+                raise Failure("%s：make deploy の結果が違います（終了コード %d、Core の違い：%s、残ったフォルダ：%s、"
+                              "スケッチブック：%s）\n%s" % (
+                                  case, r.returncode, " ".join(sorted(got ^ core_files)) or "なし", others or "なし",
+                                  books or "なし", tail(output)))
 
-        before, retry = want | {"old"}, "閉じてから、もう一度実行してください"
-        deploy("初めて入れるときに、新しい Core が使用中", set(), mv=".z80.new", text=retry)
-        deploy("IDE の設定がないとき", want)
+        # IDE の設定がないときは、既定の場所。前の make deploy がスケッチブックに入れた Core は、残さない
+        write(os.path.join(default[1], "hardware", "Z80Core", "z80", "old"))
+        os.makedirs(default[0])
+        r = subprocess.run(["make", "-s", "deploy"], cwd=source, env=dict(env, MV_FAIL="", RM_FAIL=""),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if (r.returncode != 0 or files(default[0]) != {"packages/Z80Core/hardware/z80/" + name for name in want}
+                or files(default[1])):
+            raise Failure("IDE の設定がないとき：make deploy の結果が違います（%s）\n%s" % (
+                " ".join(sorted(files(user))), tail(r.stdout.decode("utf-8", "replace"))))
         with open(config, "w", encoding="utf-8") as f:
-            f.write("directories:\n  data: C:\\data\n  user: %s\\ドキュメント\\Arduino\n" % home)
-        for path in (os.path.join(out, "deploying"), os.path.join(core, "old")):
-            open(path, "w").close()
-        deploy("前の Core が使用中", before, mv="z80", text=retry)
-        deploy("新しい Core が使用中で、削除もできない", before, ".z80.new", mv=".z80.new", rm=".z80.new", text=retry)
-        os.remove(os.path.join(out, "deploying"))
-        deploy("前の Core を元に戻せない", set(), ".z80.old", mv=".z80.new .z80.old", text=retry)
-        deploy("前の Core が .z80.old だけにあり、新しい Core が使用中", before, mv=".z80.new", text=retry)
-        open(os.path.join(out, "deploying"), "w").close()
-        deploy("前の Core を削除できない", want, ".z80.old", rm=".z80.old", text="warning: ")
+            f.write("directories:\n  data: C:\\データ\n  user: C:\\スケッチ\n")
+        for path in (os.path.dirname(core), os.path.dirname(copy)):
+            os.makedirs(path)
+
+        before, retry = want | {"1.1/old"}, "閉じてから、もう一度実行してください"
+        deploying, old = os.path.join(out, "deploying"), os.path.join(core, "1.1", "old")
+        deploy("初めて入れるときに、新しい Core が使用中", set(), mv=".z80.new", text=retry)
+        write(os.path.join(copy, "old"))
+        deploy("スケッチブックの Core が使用中", want, mv="z80", text=retry, ok=False, book="z80")
+        deploy("スケッチブックの Core を削除できない", want, ".z80.old", rm=".z80.old",
+               text="スケッチブックにあった前の Core の一部", book=".z80.old")
+        write(deploying, old)
+        deploy("前の Core が使用中", before, mv="z80", text=retry, book=".z80.old")
+        deploy("新しい Core が使用中で、削除もできない", before, ".z80.new", mv=".z80.new", rm=".z80.new", text=retry,
+               book=".z80.old")
+        os.remove(deploying)
+        deploy("前の Core を元に戻せない", set(), ".z80.old", mv=".z80.new .z80.old", text=retry, book=".z80.old")
+        deploy("前の Core が .z80.old だけにあり、新しい Core が使用中", before, mv=".z80.new", text=retry, book=".z80.old")
+        write(deploying)
+        deploy("前の Core を削除できない", want, ".z80.old", rm=".z80.old", text="置き換えましたが", book=".z80.old")
+        write(old)
         deploy("前の Core があるとき", want)
+        # リポジトリのクローンは、どこにあっても消さない
+        write(old)
+        for path, book in ((copy, "z80"), (core, ""), (os.path.join(core, "1.1"), "")):
+            git = os.path.join(path, ".git")
+            os.makedirs(git)
+            deploy("クローンがあるとき（%s）" % path, before, text="リポジトリのクローン", ok=False, book=book)
+            os.rmdir(git)
+            if path == copy:
+                os.rmdir(copy)
+        os.symlink(source, copy)
+        deploy("コピー元と同じフォルダがあるとき", before, text="リポジトリのクローン", ok=False, book="z80")
 
     def check_user_settings(self, sketch):
         """利用者の設定（platform.local.txt、boards.local.txt、GDB の設定、環境変数）があっても、このテストの結果は変わらず、
