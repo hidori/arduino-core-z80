@@ -23,7 +23,9 @@
   設定/<対象>          README.md の「設定」（platform.local.txt、boards.local.txt、環境変数、.env）と、run-cpm.sh の
                        オプションが使われること。「メニュー」は、「ツール → MAME debugger」の選択で、「デバッグの開始」の
                        設定が変わらないこと。「利用者の設定」は、利用者の設定があっても、このテストの結果が変わらず、
-                       設定のファイルも変えないこと
+                       設定のファイルも変えないこと。「配置」は、make deploy が、日本語のフォルダにも Core を
+                       入れられ、途中や失敗したときに、前の Core がなくならないこと（Windows のコマンドは代わりの
+                       スクリプトを使う）
   行の対応/<名前>      GDB が表示する行が、SDCC の行の記録と同じであること（extras/debugcheck.py）
   取得の失敗/<対象>    ツールや ROM を取得できないときや、中身が違うときに、理由を示して失敗し、壊れたファイルを
                        残さないこと（extras/fetchcheck.py）
@@ -179,10 +181,13 @@ def print_rom_dir(env):
     """tools/fetch-rc2014.* が使う ROM フォルダ"""
     script = os.path.join(ROOT, "tools", "fetch-rc2014")
     if WINDOWS:
-        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script + ".ps1", "-PrintDir"]
+        # 出力の文字コードを UTF-8 にする（既定は Windows の言語によって違い、Python が仮定するものと違うことがある）
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+               "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; & '%s.ps1' -PrintDir"
+               % script.replace("'", "''")]
     else:
         cmd = ["sh", script + ".sh", "--print-dir"]
-    return subprocess.run(cmd, stdout=subprocess.PIPE, check=True, universal_newlines=True, env=env).stdout.strip()
+    return os.fsdecode(subprocess.run(cmd, stdout=subprocess.PIPE, check=True, env=env).stdout).strip()
 
 
 def find_rom_dir():
@@ -1099,6 +1104,85 @@ class Tester:
             if r.returncode != 0 or got != ([] if case == "指定なし" else ["%s %s" % v for v in sorted(values.items())]):
                 raise Failure("%s：make から渡る環境変数が違います\n%s" % (case, tail("\n".join(got))))
 
+    def check_deploy(self):
+        """make deploy（WSL から Windows 側のスケッチブックへ Core をコピーする）"""
+        out = os.path.join(self.work, "deploy")
+        shutil.rmtree(out, ignore_errors=True)
+        source, drive, commands = (os.path.join(out, name) for name in ("repository", "drive", "bin"))
+        # 手元の .env の配置先に触れないように、複製で実行する
+        os.makedirs(os.path.join(source, "extras"))
+        shutil.copy(os.path.join(ROOT, "Makefile"), source)
+        shutil.copy(os.path.join(ROOT, "extras", "win-sketchbook-dir.sh"), os.path.join(source, "extras"))
+        want = {name if "." in name or name == "LICENSE" else name + "/file" for name in build_package.CORE_FILES}
+        for name in want:
+            os.makedirs(os.path.dirname(os.path.join(source, name)), exist_ok=True)
+            with open(os.path.join(source, name), "w") as f:
+                f.write("new " + name)
+        # Windows のコマンドの代わり。日本語版の Windows と同じく、出力の文字コードは、指定しなければ CP932。
+        # cp は、コピーの間も前の Core があることを確かめる。mv と rm は、MV_FAIL と RM_FAIL の名前のフォルダでは
+        # 失敗する（Windows で、使用中のファイルがあるとき）
+        home, book = "C:\\Users\\十河 表", os.path.join(drive, "Users", "十河 表", "ドキュメント", "Arduino")
+        core = os.path.join(book, "hardware", "Z80Core", "z80")
+        windows = "#!%s\nimport os, sys\ncommand = ' '.join(sys.argv[1:])\n" % sys.executable
+        scripts = {
+            "powershell.exe": windows + "text = %r + ('\\\\ドキュメント' if 'MyDocuments' in command else '')\n"
+                              "code = 'utf-8' if 'OutputEncoding' in command and 'UTF8' in command else 'cp932'\n"
+                              "sys.stdout.buffer.write((text + '\\r\\n').encode(code))\n" % home,
+            "cmd.exe": windows + "sys.stdout.buffer.write((%r + '\\r\\n').encode('cp932'))\n" % home,
+            "wslpath": windows + "path = os.fsencode(sys.argv[2])\nassert path.startswith(b'C:'), path\n"
+                       "sys.stdout.buffer.write(os.fsencode(%r) + path[2:].replace(b'\\\\', b'/') + b'\\n')\n" % drive,
+            "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/boards.txt' ] || { echo 'Core がない' >&2; exit 1; }\n"
+                  "exec /bin/cp \"$@\"\n" % (out, core),
+            "mv": "#!/bin/sh\ncase \" $MV_FAIL \" in *\" $(basename \"$1\") \"*) echo 'Permission denied' >&2; exit 1 ;; esac\n"
+                  "exec /bin/mv \"$@\"\n",
+            "rm": windows + "import subprocess\npaths = [p for p in sys.argv[2:] if os.path.lexists(p)]\n"
+                  "busy = [p for p in paths if os.path.basename(p) in os.environ['RM_FAIL'].split()]\n"
+                  "subprocess.run(['/bin/rm', '-rf', *(p for p in paths if p not in busy)], check=True)\n"
+                  "if busy:\n    sys.exit('Permission denied')\n",
+            "sleep": "#!/bin/sh\n"}
+        os.makedirs(commands)
+        for name, text in scripts.items():
+            path = os.path.join(commands, name)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        env = {k: v for k, v in self.env.items() if not k.startswith("Z80CORE_")}
+        env.update(PATH=commands + os.pathsep + env["PATH"], WSL_DISTRO_NAME="test", PYTHONUTF8="1")
+        config = os.path.join(drive, "Users", "十河 表", ".arduinoIDE", "arduino-cli.yaml")
+        os.makedirs(os.path.dirname(config))
+        os.makedirs(book)
+
+        def deploy(case, core_files, rest="", mv="", rm="", text=None):
+            """make deploy の後に、Core のファイルが core_files で、隣に残るフォルダが rest であること。text は、失敗か
+            警告のときの案内"""
+            r = subprocess.run(["make", "-s", "deploy"], cwd=source, env=dict(env, MV_FAIL=mv, RM_FAIL=rm),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = r.stdout.decode("utf-8", "replace")
+            got = {os.path.relpath(os.path.join(d, f), core) for d, _, files in os.walk(core) for f in files}
+            others = " ".join(sorted(set(os.listdir(os.path.dirname(core))) - {"z80"}))
+            # 前の Core が残っていると伝えるのは、残っているときだけ
+            told = "そのまま残っています" in output
+            if ((r.returncode == 0) != (core_files is want) or got != core_files or others != rest
+                    or told != (core_files is before) or (text or "") not in output or (not text and "error" in output)):
+                raise Failure("%s：make deploy の結果が違います（終了コード %d、Core の違い：%s、残ったフォルダ：%s）\n%s" % (
+                    case, r.returncode, " ".join(sorted(got ^ core_files)) or "なし", others or "なし", tail(output)))
+
+        before, retry = want | {"old"}, "閉じてから、もう一度実行してください"
+        deploy("初めて入れるときに、新しい Core が使用中", set(), mv=".z80.new", text=retry)
+        deploy("IDE の設定がないとき", want)
+        with open(config, "w", encoding="utf-8") as f:
+            f.write("directories:\n  data: C:\\data\n  user: %s\\ドキュメント\\Arduino\n" % home)
+        for path in (os.path.join(out, "deploying"), os.path.join(core, "old")):
+            open(path, "w").close()
+        deploy("前の Core が使用中", before, mv="z80", text=retry)
+        deploy("新しい Core が使用中で、削除もできない", before, ".z80.new", mv=".z80.new", rm=".z80.new", text=retry)
+        os.remove(os.path.join(out, "deploying"))
+        deploy("前の Core を元に戻せない", set(), ".z80.old", mv=".z80.new .z80.old", text=retry)
+        deploy("前の Core が .z80.old だけにあり、新しい Core が使用中", before, mv=".z80.new", text=retry)
+        open(os.path.join(out, "deploying"), "w").close()
+        deploy("前の Core を削除できない", want, ".z80.old", rm=".z80.old", text="warning: ")
+        deploy("前の Core があるとき", want)
+
     def check_user_settings(self, sketch):
         """利用者の設定（platform.local.txt、boards.local.txt、GDB の設定、環境変数）があっても、このテストの結果は変わらず、
         設定のファイルも変わらない。利用者のファイルに触れないように、リポジトリの複製で、このテストを実行する"""
@@ -1909,6 +1993,7 @@ def all_items(t):
     items.append(("設定/利用者の設定", s["BDOS/examples/HelloWorld"], t.check_user_settings))
     if not WINDOWS:     # README.md の Windows の手順では、make を使わない
         items.append(("設定/make", None, t.check_make))
+        items.append(("設定/配置", None, t.check_deploy))
     # Windows の SDCC は、Linux・macOS のものと違う命令を作るので、いちばん行の多いスケッチの行と変数も確かめる
     items += [("行の対応/" + x.name, x, t.check_lines) for x in s.values()
               if LINUX or x.name == "multi_file-1" or WINDOWS and x.name == "Step"]

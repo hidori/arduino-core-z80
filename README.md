@@ -207,6 +207,21 @@ MAME のウィンドウを閉じると、デバッグも終わる。
 
 「書き込み」と「ツール → MAME debugger」の設定は使わない。
 
+「デバッグの開始」で「Error getting Debug info: Unknown FQBN: unknown package Z80Core」と表示されるときは、次のどちらかを確かめる。
+
+- 「検証・コンパイル」も失敗する：Core がスケッチブックフォルダの `hardware/Z80Core/z80` にない。入れ直して、IDE を起動し直す。
+- 「検証・コンパイル」は成功する：スケッチブックフォルダが既定の場所（Windows と macOS は「ドキュメント」の `Arduino`、Linux は `~/Arduino`）ではない。
+  Arduino IDE 2.3.11 は、デバッグを始めるときに、IDE の「スケッチブックの場所」の設定を使わないため、スケッチブックフォルダに入れた Core を見つけられない。次のどれかで直し、IDE を起動し直す。
+  - IDE の「スケッチブックの場所」を既定の場所に戻し、Core もその下に入れる。
+  - Arduino15 フォルダ（Windows は `%LOCALAPPDATA%\Arduino15`、macOS は `~/Library/Arduino15`、Linux は `~/.arduino15`）の `arduino-cli.yaml` に、スケッチブックフォルダを書く（ファイルがなければ作る）。
+
+    ```yaml
+    directories:
+      user: <スケッチブックフォルダ>
+    ```
+
+  - 環境変数 `ARDUINO_CONFIG_FILE` に、IDE の設定ファイル（Windows は `%USERPROFILE%\.arduinoIDE\arduino-cli.yaml`、macOS と Linux は `~/.arduinoIDE/arduino-cli.yaml`）のフルパスを指定する。
+
 #### コマンドラインでデバッグする
 
 先に、「ツール → MAME debugger」で「gdbstub (port 23946)」を選んで「書き込み」を実行し、MAME を起動する。
@@ -444,6 +459,9 @@ Arduino IDE のスケッチブックフォルダの `hardware/Z80Core/z80` に�
 
 SDCC、MAME、Python 3 をインストールし、PATH に追加しておく。PATH に追加しない場合は、「[設定](#設定)」の方法で場所を指定する。
 GDB は、最初のビルドのときに Core の `tools/deps` に取得する。
+
+Arduino IDE は、起動したときに Core を読み込む。IDE を開いたまま Core を入れたり、更新したりしたときは、IDE を起動し直す。
+スケッチブックフォルダを IDE の既定の場所から変えているときは、「[Arduino IDE でデバッグする](#arduino-ide-でデバッグする)」の設定が要る。
 
 ### Linux / macOS
 

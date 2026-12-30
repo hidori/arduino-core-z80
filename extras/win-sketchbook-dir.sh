@@ -49,7 +49,10 @@ run_windows() {
 	printf '%s\n' "$out"
 }
 
-userprofile=$(run_windows cmd.exe /c 'echo %USERPROFILE%')
+# 出力の文字コードを UTF-8 にする（既定は Windows の言語によって違い、日本語版では、日本語のフォルダ名が化ける）
+utf8='[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false;'
+
+userprofile=$(run_windows powershell.exe -NoProfile -Command "$utf8 \$env:USERPROFILE")
 
 config="$(wslpath -u "$userprofile")/.arduinoIDE/arduino-cli.yaml"
 dir=
@@ -60,7 +63,7 @@ if [ -f "$config" ]; then
 fi
 
 if [ -z "$dir" ]; then
-	docs=$(run_windows powershell.exe -NoProfile -Command "[Environment]::GetFolderPath('MyDocuments')")
+	docs=$(run_windows powershell.exe -NoProfile -Command "$utf8 [Environment]::GetFolderPath('MyDocuments')")
 	dir="$docs\\Arduino"
 fi
 

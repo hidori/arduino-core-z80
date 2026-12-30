@@ -33,7 +33,11 @@ tools:
 test:
 	python3 extras/test-cpm.py $(TESTS)
 
-# Windows 側の hardware/$(VENDOR)/$(ARCH) を削除し、CORE_FILES をコピーする。
+# Windows 側の hardware/$(VENDOR)/$(ARCH) を、CORE_FILES のコピーに置き換える。
+# IDE を開いたままでも、Core がない間や、一部だけがある間を作らないように、隣の隠しフォルダ（Arduino CLI は、
+# . で始まるフォルダを読まない）にコピーしてから、名前を変えて入れ替える。
+# Windows では、使用中のファイルがあるフォルダの名前を変えられない。少し待っても入れ替えられないときは、
+# 前の Core を残して、エラーにする。
 # tools/deps（この環境の OS 用の GDB など）はコピーしない。Windows 用の GDB は、ビルドのときに取得される。
 deploy:
 	@test -n "$(VENDOR)" -a -n "$(ARCH)" || { echo "error: VENDOR / ARCH が空です" >&2; exit 1; }
@@ -43,8 +47,24 @@ deploy:
 	[ -d "$$sketchbook" ] || { echo "error: スケッチブックフォルダがありません: $$sketchbook" >&2; exit 1; }; \
 	dest="$$sketchbook/hardware/$(VENDOR)/$(ARCH)"; \
 	[ ! "$$dest" -ef . ] || { echo "error: コピー先が、このリポジトリです: $$dest" >&2; exit 1; }; \
+	new="$$sketchbook/hardware/$(VENDOR)/.$(ARCH).new"; \
+	old="$$sketchbook/hardware/$(VENDOR)/.$(ARCH).old"; \
 	echo "deploy: $$dest"; \
-	rm -rf "$$dest"; \
-	mkdir -p "$$dest"; \
-	cp -R $(CORE_FILES) "$$dest/"; \
-	rm -rf "$$dest/tools/deps"
+	gone() { [ ! -e "$$1" ] && [ ! -L "$$1" ]; }; \
+	busy() { \
+		echo "       Arduino IDE と、IDE から起動した MAME を閉じてから、もう一度実行してください。" >&2; \
+		exit 1; }; \
+	if gone "$$dest" && ! gone "$$old"; then mv "$$old" "$$dest" || busy; fi; \
+	rm -rf "$$new" "$$old" || { echo "error: 前回のコピーの残りを削除できません: $$new $$old" >&2; busy; }; \
+	mkdir -p "$$new"; \
+	cp -R $(CORE_FILES) "$$new/"; \
+	rm -rf "$$new/tools/deps"; \
+	move() { for i in 1 2 3 4; do mv "$$1" "$$2" 2>/dev/null && return; sleep 1; done; mv "$$1" "$$2"; }; \
+	{ gone "$$dest" || move "$$dest" "$$old"; } && move "$$new" "$$dest" || { \
+		if gone "$$dest" && ! gone "$$old"; then move "$$old" "$$dest" || true; fi; \
+		rm -rf "$$new" || true; \
+		echo "error: Core を置き換えられません。" >&2; \
+		if ! gone "$$dest"; then echo "       前の Core は、そのまま残っています。" >&2; \
+		elif ! gone "$$old"; then echo "       前の Core は $$old にあります。次の make deploy で元に戻します。" >&2; fi; \
+		busy; }; \
+	rm -rf "$$old" || echo "warning: Core は置き換えましたが、前の Core の一部を削除できません（使用中です）: $$old" >&2
