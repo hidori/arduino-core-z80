@@ -155,9 +155,9 @@ def build_tools(out):
     return version, path
 
 
-def tools_entry(version, path, core_tag):
+def tools_entry(version, path, url):
     # 中身はどの OS でも同じ（スクリプトが OS を見分ける）
-    entry = file_entry(path, "%s/%s/%s" % (DOWNLOAD, core_tag, os.path.basename(path)))
+    entry = file_entry(path, "%s/%s" % (url, os.path.basename(path)))
     return {"name": TOOLS, "version": version,
             "systems": [dict(host=host, **entry) for host in HOSTS]}
 
@@ -170,9 +170,9 @@ def main():
 
     platform_txt = read("platform.txt")
     version = find_one(r"^version=(\S+)$", platform_txt, "platform.txt の version")
-    core_tag = "z80core-" + version
+    url = "%s/%s" % (DOWNLOAD, version)     # リリースのタグは、公式の Core と同じく、版の番号だけ
 
-    tools = tools_entry(*build_tools(args.out), core_tag)
+    tools = tools_entry(*build_tools(args.out), url)
     core = build_core(version, tools["version"], args.out)
     platform = {
         "name": find_one(r"^name=(.+)$", platform_txt, "platform.txt の name"),
@@ -181,7 +181,7 @@ def main():
         "category": "Contributed",
         "help": {"online": REPOSITORY},
     }
-    platform.update(file_entry(core, "%s/%s/%s" % (DOWNLOAD, core_tag, os.path.basename(core))))
+    platform.update(file_entry(core, "%s/%s" % (url, os.path.basename(core))))
     platform["boards"] = [
         {"name": n} for n in re.findall(r"^\w+\.name=(.+)$", read("boards.txt"), re.MULTILINE)]
     platform["toolsDependencies"] = [
