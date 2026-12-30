@@ -113,8 +113,8 @@ jobs:
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node extras/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
-      # WSL 2 から make deploy で入れた Core。ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC、最初のビルドでの
-      # ツールの取得）で結果が変わる項目だけを、IDE の画面で確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
+      # WSL 2 から make deploy で入れた Core。ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC と MAME、最初の
+      # ビルドでの GDB の取得）で結果が変わる項目だけを、IDE の画面で確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
       - name: WSL 2 の用意
         id: wsl
         if: (!cancelled()) && steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
@@ -132,7 +132,7 @@ jobs:
           wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -q && apt-get install -yq make && useradd -m tester"
           wsl -d Ubuntu-24.04 -u tester --cd $env:GITHUB_WORKSPACE -- cp -r . /home/tester/repository
           Copy-Item -Recurse tools "$env:RUNNER_TEMP\tools"
-          & "$env:RUNNER_TEMP\tools\fetch-tools.bat" sdcc
+          & "$env:RUNNER_TEMP\tools\fetch-tools.bat" sdcc mame
       - name: make deploy で入れた Core のテスト
         if: (!cancelled()) && steps.wsl.outcome == 'success'
         shell: pwsh

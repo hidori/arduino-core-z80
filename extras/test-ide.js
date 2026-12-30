@@ -335,7 +335,10 @@ async function paused(place, ms = 30000) {
   return until(`${place} で止まる`, async () => {
     const all = oneLine(await debugView());
     return /PAUSED|STOPPED/i.test(all) && place.test(all) && all;
-  }, ms).catch(async e => { throw new Error(`${e.message}\n${(await debugView()).slice(0, 1500)}\n${processes()}`); });
+  }, ms).catch(async e => {
+    // MAME を起動できない理由は、「gdb-server」のタブにだけ出る
+    throw new Error(`${e.message}\n${(await debugView()).slice(0, 1500)}\n${await text('.xterm-rows')}\n${processes()}`);
+  });
 }
 const inSetup = /setup@\S+ Debug\.ino ?19:/, afterAdd = /setup@\S+ Debug\.ino ?(19|20):/;
 const running = () => until('実行中になる', async () => /RUNNING/i.test(await debugView()), 20000);
