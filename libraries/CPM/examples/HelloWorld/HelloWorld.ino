@@ -1,5 +1,5 @@
 /*
- * HelloWorld（Generic CP/M）
+ * HelloWorld（CP/M）
  *
  * 文字列を表示して、CP/M に戻る。
  *

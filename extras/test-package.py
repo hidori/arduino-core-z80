@@ -376,7 +376,7 @@ class Tester:
             # MAME：環境変数だけのときと、両方のときに、指定した MAME が動く
             first, second = self.wrapped_mame("env"), self.wrapped_mame("local")
             started = [os.path.join(e["Z80TEST_DIR"], "mame-args.txt") for e in (first, second)]
-            expected = os.path.join(ROOT, "tests", "examples", "BDOS", "HelloWorld", "expected.txt")
+            expected = os.path.join(ROOT, "tests", "examples", "CPM", "HelloWorld", "expected.txt")
             os.remove(local)
             self.upload(sketch, build, expected, "settings-env", env=first)
             if [os.path.exists(f) for f in started] != [True, False]:
@@ -427,15 +427,15 @@ class Tester:
         debug = os.path.join(sketches, "Debug")
         loop = os.path.join(sketches, "HelloWorld")
         user_main = os.path.join(sketches, "UserMain")
-        expected = os.path.join(ROOT, "tests", "examples", "BDOS")
+        expected = os.path.join(ROOT, "tests", "examples", "CPM")
         if not os.path.isdir(sketches):
-            shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "HelloWorld"), hello)
+            shutil.copytree(os.path.join(core, "libraries", "CPM", "examples", "HelloWorld"), hello)
             os.mkdir(new)
             shutil.copy(os.path.join(hello, "HelloWorld.ino"), os.path.join(new, "sketch_dec24a.ino"))
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "multi_file-1"), multi)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "Debug"), debug)
             shutil.copytree(os.path.join(ROOT, "tests", "cpm", "HelloWorld"), loop)
-            shutil.copytree(os.path.join(core, "libraries", "BDOS", "examples", "UserMain"), user_main)
+            shutil.copytree(os.path.join(core, "libraries", "CPM", "examples", "UserMain"), user_main)
 
         hello_build, output = self.compile(hello, phase + "-example")
         fetched = "24886009.BIN" in output

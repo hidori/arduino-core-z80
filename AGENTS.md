@@ -5,7 +5,7 @@
 ## プロジェクト概要
 
 Arduino IDE 2.x / Arduino CLI から、SDCC を使って
-Z80 搭載レトロ PC（初期ターゲット：NEC PC-8001）向けの
+Z80 搭載レトロ PC（初期ターゲット：PC-8001）向けの
 C / Z80 アセンブリのプログラムをビルドするための Arduino Core。
 
 - [README.md](README.md) — 概要・構成

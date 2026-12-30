@@ -1,5 +1,5 @@
 /*
- * UserMain（Generic CP/M）
+ * UserMain（CP/M）
  *
  * setup() / loop() の代わりに、main() から始まるスケッチ。
  * 文字列を表示して、CP/M に戻る。

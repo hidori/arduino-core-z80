@@ -19,14 +19,14 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 - ユーザー定義の `main()` にも対応
 - メモリ・I/O ポートの直接操作
 - レジスタを指定した ROM ルーチンの呼び出し
-- 機種ごとのシステムの機能を呼ぶヘッダー（Generic CP/M では `bdos.h`）
+- 機種ごとのシステムの機能を呼ぶヘッダー（CP/M では `bdos.h`）
 - 機種別 Variant によるハードウェア対応
 
 ## 開発状況
 
 **Status: Early Development**
 
-### 実装状況（Generic CP/M）
+### 実装状況（CP/M）
 
 - 実装済み
   - Arduino CLI / IDE で、`setup()` / `loop()` のスケッチを .COM ファイルにビルド
@@ -59,9 +59,9 @@ Z80 の低レベル操作と、機種ごとのシステムの機能
 
 | 機種 | FQBN | 状態 |
 |---|---|---|
-| Generic CP/M | `Z80Core:z80:cpm` | 初期開発対象 |
-| NEC PC-8001 | － | 将来対応候補 |
-| NEC PC-8801 | － | 将来対応候補 |
+| CP/M | `Z80Core:z80:cpm` | 初期開発対象 |
+| PC-8001 | － | 将来対応候補 |
+| PC-8801 | － | 将来対応候補 |
 
 ## 使用方法
 
@@ -125,7 +125,7 @@ MAME での実行に使う次の 2 つは、最初のビルドのときに自動
 
 ### 3. ボードを選んでビルドする
 
-1. 「ツール → ボード → Z80 Core」から「Generic CP/M」を選ぶ。
+1. 「ツール → ボード → Z80 Core」から「CP/M」を選ぶ。
 2. 「スケッチ → コンパイル済みバイナリをエクスポート」を実行する。
 3. スケッチフォルダの `build/Z80Core.z80.cpm/<スケッチ名>.ino.com` に .COM ファイルができる。
 
@@ -290,8 +290,8 @@ Arduino IDE では、Z80 Core のボードを選んでいるときに「ファ�
 
 | スケッチ | 内容 |
 |---|---|
-| [`BDOS/HelloWorld`](libraries/BDOS/examples/HelloWorld/HelloWorld.ino) | Generic CP/M で文字列を表示して、CP/M に戻る |
-| [`BDOS/UserMain`](libraries/BDOS/examples/UserMain/UserMain.ino) | Generic CP/M で、`setup()` / `loop()` の代わりに `main()` から始まり、文字列を表示して、CP/M に戻る |
+| [`CPM/HelloWorld`](libraries/CPM/examples/HelloWorld/HelloWorld.ino) | CP/M で文字列を表示して、CP/M に戻る |
+| [`CPM/UserMain`](libraries/CPM/examples/UserMain/UserMain.ino) | CP/M で、`setup()` / `loop()` の代わりに `main()` から始まり、文字列を表示して、CP/M に戻る |
 
 ```c
 #include <bdos.h>
@@ -344,10 +344,10 @@ _next::
 
 ## ライブラリ
 
-### BDOS（bdos.h、Generic CP/M）
+### CPM（bdos.h、CP/M）
 
 CP/M 2.2 の BDOS を呼ぶ関数。関数名は BDOS の機能の略称を小文字にしたもの。
-詳しくは [`libraries/BDOS/src/bdos.h`](libraries/BDOS/src/bdos.h) のコメントを参照。
+詳しくは [`libraries/CPM/src/bdos.h`](libraries/CPM/src/bdos.h) のコメントを参照。
 Core に同梱しているので、インストールは不要（`#include <bdos.h>` で使える）。
 スケッチで使わない関数は .COM に含まれない。
 
@@ -559,8 +559,8 @@ arduino-core-z80/
 ├── boards.txt          ボード定義
 ├── platform.txt        ビルド・書き込み・デバッグのレシピ定義
 ├── cores/arduino/      Core（Arduino.h とその関数、デフォルト main()）
-├── variants/cpm/       Generic CP/M Variant（.COM 用スタートアップ）
-├── libraries/          同梱ライブラリ（BDOS：CP/M の BDOS を呼ぶ bdos.h とサンプル）
+├── variants/cpm/       CP/M Variant（.COM 用スタートアップ）
+├── libraries/          同梱ライブラリ（CPM：CP/M の BDOS を呼ぶ bdos.h とサンプル）
 ├── tools/              SDCC のラッパー、ELF の変換ツール、MAME の起動スクリプト、ツールと ROM の取得スクリプト（deps/ にツールを置く）
 ├── extras/             配布物の作成・テスト・保守のスクリプト（配布する Core には入れない）
 └── tests/              テストのスケッチと、期待する出力（配布する Core には入れない）
@@ -572,7 +572,7 @@ arduino-core-z80/
 | `boards.txt` | ボード名、Core / Variant の指定、ロードアドレス等のビルドパラメータ、CPU クロック、最大サイズ、MAME debugger のメニュー |
 | `cores/arduino/` | `Arduino.h`（スケッチに自動インクルードされる）とその関数、デフォルト `main()` |
 | `variants/<機種>/` | スタートアップコード（今後、時間管理の機種依存部分、メモリマップ定義） |
-| `libraries/` | 機種のシステムの機能を呼ぶライブラリ（Generic CP/M では `BDOS`）とそのサンプル |
+| `libraries/` | 機種のシステムの機能を呼ぶライブラリ（CP/M では `CPM`）とそのサンプル |
 | `tools/` | SDCC のラッパー（`sdcc.sh` / `sdcc.bat`）、GDB 用 ELF の変換ツール、MAME の起動スクリプト（`run-cpm.sh` / `run-cpm.bat`、デバッグ用の `mame-gdbserver.sh` / `mame-gdbserver.ps1` / `mame-gdbserver.py`）、ROM の取得スクリプト（`fetch-rc2014.sh` / `fetch-rc2014.bat`）、ツールの取得スクリプト（`fetch-tools.sh` / `fetch-tools.bat`）とその一覧（`tools.txt`）、取得したツール（`deps/`） |
 | `extras/` | 配布物の作成（`build-package.py`）、ツールの一覧の更新（`update-tools.py`）、テスト（`test-cpm.py` など） |
 | `tests/` | テストのスケッチと、期待する出力 |

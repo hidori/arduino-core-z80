@@ -75,7 +75,7 @@ jobs:
           [ ! -e "$RUNNER_TEMP/deploy/hardware/Z80Core/z80/tools/deps" ]
           for book in ~/Arduino "$RUNNER_TEMP/deploy"; do
             ARDUINO_DIRECTORIES_USER=$book arduino-cli compile -b Z80Core:z80:cpm --build-path "$RUNNER_TEMP/build" \
-              libraries/BDOS/examples/HelloWorld
+              libraries/CPM/examples/HelloWorld
             grep -q 'HELLO, CP/M!' "$RUNNER_TEMP/build/HelloWorld.ino.com"
             rm -r "$RUNNER_TEMP/build"
           done
@@ -86,7 +86,7 @@ jobs:
           cd /d "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
           call tools\fetch-rc2014.bat || exit /b 1
           call tools\fetch-tools.bat gdb || exit /b 1
-          arduino-cli compile -b Z80Core:z80:cpm --build-path "%RUNNER_TEMP%\build" libraries\BDOS\examples\HelloWorld || exit /b 1
+          arduino-cli compile -b Z80Core:z80:cpm --build-path "%RUNNER_TEMP%\build" libraries\CPM\examples\HelloWorld || exit /b 1
           findstr /C:"HELLO, CP/M!" "%RUNNER_TEMP%\build\HelloWorld.ino.com" >nul || exit /b 1
       # ビルドと MAME・GDB のログ、MAME の画面（ROM とディスクイメージは入れない）
       - if: always()

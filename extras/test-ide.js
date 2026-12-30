@@ -22,6 +22,7 @@ const WINDOWS = process.platform === 'win32', MAC = process.platform === 'darwin
 const PYTHON = WINDOWS ? 'python' : 'python3';
 const COMMAND_KEY = MAC ? 'Meta' : 'Control';
 const SKETCHES = ['multi_file-1', 'StdLib', 'Debug'];
+const BOARD = 'CP/M';
 
 const options = {};
 for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
@@ -220,17 +221,19 @@ async function openSketch(name) {
   await until('ソースが表示される', async () => await page.locator('.monaco-editor .view-line').count() > 3, 60000);
   await sleep(8000);
   const board = '.arduino-boards-toolbar-item-container';
-  if (!/Generic CP\/M/.test(await text(board))) {
+  const selected = async () => (await text(board)).trim() === BOARD;
+  if (!await selected()) {
     await page.locator(board).click({ timeout: 8000 });
     await sleep(1000);
     await page.getByText('Select other board and port').first().click({ timeout: 8000 });
     await sleep(1500);
-    await page.keyboard.type('Generic CP');
+    await page.keyboard.type(BOARD);
     await sleep(2500);
-    await page.locator('.dialogOverlay').getByText('Generic CP/M').first().click({ timeout: 8000 });
+    // ほかの文字の一部に当たらないように、ボードの一覧から、名前がまったく同じものを選ぶ（2 つ以上あれば失敗する）
+    await page.locator('.dialogOverlay .boards.list').getByText(BOARD, { exact: true }).click({ timeout: 8000 });
     await sleep(500);
     await page.locator('.dialogOverlay .theia-button.main').click({ timeout: 8000 });
-    await until('選んだボードが表示される', async () => /Generic CP\/M/.test(await text(board)), 10000);
+    await until('選んだボードが表示される', selected, 10000);
   }
   await until('スケッチの補完などをする clangd が起動する', async () => programs('clangd').length > before, 120000);
   await sleep(5000);
@@ -401,7 +404,7 @@ const noSession = () => until('一覧にデバッグが残らない', async () =
 /** 一覧にあるデバッグが 1 つだけで、止まっている */
 async function oneSession() {
   const list = await threads();
-  if (!/Thread 1 PAUSED/.test(list) || /Generic CP/.test(list) || (list.match(/Thread/g) || []).length !== 1) {
+  if (!/Thread 1 PAUSED/.test(list) || list.includes(BOARD) || (list.match(/Thread/g) || []).length !== 1) {
     throw new Error('一覧のデバッグ：' + list);
   }
 }

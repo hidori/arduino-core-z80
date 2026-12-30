@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generic CP/M 向けの E2E テスト。
+"""CP/M 向けの E2E テスト。
 
 リポジトリの Core を使い、利用者と同じく Arduino CLI でビルドして、MAME の RC2014 Pro
 （RC2014 公式の CP/M 2.2）で実行し、GDB でデバッグする。確かめることは次のとおり：
@@ -469,7 +469,7 @@ class Tester:
         # bdos.h の、スケッチで使わない関数は .COM に入らない
         source = "".join(read_text(p) for p in glob.glob(os.path.join(glob.escape(sketch.path), "*.*")))
         linked = re.findall(r"^DEF _(\w+) ", read_text(sketch.file(".noi")), re.M)
-        library = glob.glob(os.path.join(ROOT, "libraries", "BDOS", "src", "*.c"))
+        library = glob.glob(os.path.join(ROOT, "libraries", "CPM", "src", "*.c"))
         library = [os.path.basename(p)[:-2] for p in library]
         unused = [f for f in library if f in linked and f != "bdos" and not re.search(r"\b%s\b" % f, source)]
         if unused:
@@ -523,7 +523,7 @@ class Tester:
         if found:
             raise Failure("指定していない設定が届いています：%s" % " ".join(found))
         # sdar と、リンクの sdcc に届いたことは、ないオプションのエラーと警告で確かめる
-        path = os.path.join(ROOT, "libraries", "BDOS", "examples", "HelloWorld")
+        path = os.path.join(ROOT, "libraries", "CPM", "examples", "HelloWorld")
         for name, want in (("ar", "unrecognized option [`']--no-such-option'"),
                            ("c.elf", "unknown compiler option '--no-such-option'")):
             _, output = self.compile(path, out, options=["--build-property", "compiler.%s.extra_flags=--no-such-option" % name])
@@ -1231,7 +1231,7 @@ class Tester:
                    http_proxy="http://127.0.0.1:1", MAKEFLAGS="n")       # n は、コマンドを表示するだけ
         # XDG_CONFIG_HOME を変えると、PATH の python3 が mise のものだと、版が決まらない
         env.setdefault("Z80CORE_PYTHON", sys.executable)
-        items = ["エクスポート", "書き込み/BDOS/examples/HelloWorld", "デバッグ/Debug", "デバッグ/コマンドライン",
+        items = ["エクスポート", "書き込み/CPM/examples/HelloWorld", "デバッグ/Debug", "デバッグ/コマンドライン",
                  "デバッグ/IDEが終わったとき", "取得の失敗/ROM"] + ([] if WINDOWS else ["設定/make"])
         with open(os.path.join(top, "stderr.log"), "wb") as log:    # PYTHONVERBOSE の出力が入る
             r = subprocess.run([sys.executable, os.path.join(copy, "extras", "test-cpm.py")] + items,
@@ -1978,19 +1978,19 @@ def all_items(t):
               ("ビルドの設定/コンパイル済みのライブラリ", None, t.check_precompiled)]
     if LINUX:
         items.append(("標準ライブラリ", s["StdLib"], t.check_standard_library))
-    items.append(("エクスポート", s["BDOS/examples/HelloWorld"], t.check_export))
-    items.append(("古いデバッグ情報", s["BDOS/examples/HelloWorld"], t.check_old_elf))
+    items.append(("エクスポート", s["CPM/examples/HelloWorld"], t.check_export))
+    items.append(("古いデバッグ情報", s["CPM/examples/HelloWorld"], t.check_old_elf))
     items.append(("スケッチ例", None, t.check_library_examples))
     items.append(("ROMフォルダ", None, t.check_rom_folder))
     items += [("実行/" + x.name, x, t.check_run) for x in run]
     items += [("書き込み/" + x.name, x, t.check_upload) for x in s.values()
               if "/examples/" in x.name or x.name == "multi_file-1"]
-    items.append(("書き込み/MAME内蔵デバッガ", s["BDOS/examples/HelloWorld"],
+    items.append(("書き込み/MAME内蔵デバッガ", s["CPM/examples/HelloWorld"],
                   functools.partial(t.check_upload, debugger=True)))
-    items.append(("設定/platform.local.txt", s["BDOS/examples/HelloWorld"], t.check_platform_local))
-    items.append(("設定/run-cpm", s["BDOS/examples/HelloWorld"], t.check_run_cpm))
-    items.append(("設定/メニュー", s["BDOS/examples/HelloWorld"], t.check_menu))
-    items.append(("設定/利用者の設定", s["BDOS/examples/HelloWorld"], t.check_user_settings))
+    items.append(("設定/platform.local.txt", s["CPM/examples/HelloWorld"], t.check_platform_local))
+    items.append(("設定/run-cpm", s["CPM/examples/HelloWorld"], t.check_run_cpm))
+    items.append(("設定/メニュー", s["CPM/examples/HelloWorld"], t.check_menu))
+    items.append(("設定/利用者の設定", s["CPM/examples/HelloWorld"], t.check_user_settings))
     if not WINDOWS:     # README.md の Windows の手順では、make を使わない
         items.append(("設定/make", None, t.check_make))
         items.append(("設定/配置", None, t.check_deploy))
@@ -2001,8 +2001,8 @@ def all_items(t):
               if os.path.exists(os.path.join(x.path, "gdb.txt")) and (LINUX or x.name == "Debug")]
     items.append(("デバッグ/コマンドライン", s["Debug"], t.check_command_line))
     scenarios = [
-        ("ブレークポイントなし", "BDOS/examples/HelloWorld", scenario_no_breakpoint, 0),
-        ("末尾呼び出しの行", "BDOS/examples/HelloWorld", scenario_tail_call, 0),
+        ("ブレークポイントなし", "CPM/examples/HelloWorld", scenario_no_breakpoint, 0),
+        ("末尾呼び出しの行", "CPM/examples/HelloWorld", scenario_tail_call, 0),
         ("操作", "Debug", scenario_operations, 0),
         ("全部の行のブレークポイント", "Step", scenario_every_line, 0),
         ("ステップオーバーとステップアウト", "Step", scenario_over_out, 0),
@@ -2022,7 +2022,7 @@ def all_items(t):
                   functools.partial(t.check_debug, scenario=scenario_ide_exit, launcher=LAUNCHER)))
     items.append(("取得の失敗/ツール", None, t.check_fetch_tools))
     items.append(("取得の失敗/ROM", None, t.check_fetch_rom))
-    items.append(("取得の失敗/ビルドと書き込み", s["BDOS/examples/HelloWorld"], t.check_fetch_build))
+    items.append(("取得の失敗/ビルドと書き込み", s["CPM/examples/HelloWorld"], t.check_fetch_build))
     used = [i[1] for i in items]
     return [("ビルド/" + x.name, x, t.check_build) for x in s.values() if x in used] + items
 

@@ -3,11 +3,11 @@
 menu.mamedebug=MAME debugger
 
 ##############################################################
-# Generic CP/M（CP/M 2.2 互換、Z80）
+# CP/M（CP/M 2.2 互換、Z80）
 #
 # .COM 形式（0100h にロードされ、0100h から実行される）を出力する。
 
-cpm.name=Generic CP/M
+cpm.name=CP/M
 
 cpm.build.mcu=z80
 # MAME で動かす RC2014 Pro の CPU クロック。違うクロックの機種では、boards.local.txt で変える（README.md の「設定」）。
