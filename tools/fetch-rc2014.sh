@@ -25,7 +25,7 @@
 set -eu
 
 [ $# -le 1 ] || {
-	echo "usage: $0 [<ROM ディレクトリ> | --print-dir]" >&2
+	echo "usage: $0 [<ROM directory> | --print-dir]" >&2
 	exit 1
 }
 
@@ -77,7 +77,7 @@ check() {
 }
 
 if check $rom_sha1 "$rom" && check $systrack_sha1 "$systrack"; then
-	echo "RC2014 の ROM と CP/M のシステムトラックは取得済み: $dest_dir"
+	echo "The RC2014 ROM and the CP/M system track already exist: $dest_dir"
 	exit 0
 fi
 
@@ -88,25 +88,25 @@ mkdir -p "$dest_dir"
 if ! check $rom_sha1 "$rom"; then
 	download "$tmp/rom.bin" "$rom_url"
 	check $rom_sha1 "$tmp/rom.bin" || {
-		echo "error: 24886009.BIN の SHA1 が一致しません" >&2
+		echo "error: SHA1 mismatch: 24886009.BIN" >&2
 		exit 1
 	}
 	cp "$tmp/rom.bin" "$rom"
-	echo "ROM を配置: $rom"
+	echo "ROM installed: $rom"
 fi
 
 if ! check $systrack_sha1 "$systrack"; then
 	download "$tmp/img.zip" "$img_url"
 	check $img_zip_sha1 "$tmp/img.zip" || {
-		echo "error: CPM Inc Transient Apps SIO2.img.zip の SHA1 が一致しません" >&2
+		echo "error: SHA1 mismatch: CPM Inc Transient Apps SIO2.img.zip" >&2
 		exit 1
 	}
 	# CF イメージ（約 124 MB）は展開せず、先頭のシステムトラックだけを取り出す。
 	{ unzip -p "$tmp/img.zip" || :; } | head -c $systrack_size >"$tmp/systrack.bin"
 	check $systrack_sha1 "$tmp/systrack.bin" || {
-		echo "error: CP/M のシステムトラックの SHA1 が一致しません" >&2
+		echo "error: SHA1 mismatch: CP/M system track" >&2
 		exit 1
 	}
 	cp "$tmp/systrack.bin" "$systrack"
-	echo "CP/M のシステムトラックを配置: $systrack"
+	echo "CP/M system track installed: $systrack"
 fi

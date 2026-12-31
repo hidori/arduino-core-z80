@@ -10,7 +10,7 @@ fetch-rc2014 で取得する cpm22-systrack.bin）を入れる。
 MAME の rc2014pro の CF カード（-hard）には、このイメージをそのまま渡せる。
 
 使い方：
-  mkdisk.py [--system=<システムトラック>] <出力イメージ> <ファイル>...
+  mkdisk.py [--system=<system track>] <output image> <file>...
 
 --system を省くと、システムトラックは空（0xE5）になる（CP/M は起動できない）。
 
@@ -49,7 +49,7 @@ def cpm_name(path):
     name = name.upper()[:8]
     ext = ext.upper()[:3]
     if not name or not all(0x21 <= ord(c) < 0x7F and c not in '<>.,;:=?*[]' for c in name + ext):
-        raise ValueError("CP/M のファイル名にできません: %s" % base)
+        raise ValueError("cannot be a CP/M file name: %s" % base)
     return name, ext
 
 
@@ -58,7 +58,7 @@ def make_image(files, system=None):
     image = bytearray(b"\xE5" * IMAGE_SIZE)
     if system is not None:
         if len(system) > DATA_OFFSET:
-            raise ValueError("システムトラックが大きすぎます（%d バイト）" % len(system))
+            raise ValueError("the system track is too large (%d bytes)" % len(system))
         image[:len(system)] = system
     entries = []
     next_block = DIR_BLOCKS
@@ -67,7 +67,7 @@ def make_image(files, system=None):
     for path in files:
         name, ext = cpm_name(path)
         if (name, ext) in seen:
-            raise ValueError("CP/M のファイル名が重複します: %s.%s" % (name, ext))
+            raise ValueError("duplicate CP/M file name: %s.%s" % (name, ext))
         seen.add((name, ext))
 
         with open(path, "rb") as f:
@@ -84,7 +84,7 @@ def make_image(files, system=None):
             ptrs = []
             for b in range(n_blocks):
                 if next_block >= BLOCKS:
-                    raise ValueError("ディスクの容量が足りません")
+                    raise ValueError("not enough space on the disk")
                 start = (e * RECORDS_PER_ENTRY * RECORD) + b * BLOCK
                 chunk = data[start:start + BLOCK]
                 off = DATA_OFFSET + next_block * BLOCK
@@ -112,7 +112,7 @@ def make_image(files, system=None):
             entries.append(bytes(entry))
 
     if len(entries) > DIR_ENTRIES:
-        raise ValueError("ディレクトリのエントリが足りません")
+        raise ValueError("not enough directory entries")
     for i, entry in enumerate(entries):
         off = DATA_OFFSET + i * 32
         image[off:off + 32] = entry
@@ -125,7 +125,7 @@ def main(argv):
         system_path = argv[0][len("--system="):]
         argv = argv[1:]
     if len(argv) < 2:
-        print("usage: mkdisk.py [--system=<システムトラック>] <出力イメージ> <ファイル>...", file=sys.stderr)
+        print("usage: mkdisk.py [--system=<system track>] <output image> <file>...", file=sys.stderr)
         return 1
     try:
         system = None

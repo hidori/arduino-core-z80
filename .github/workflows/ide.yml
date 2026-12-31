@@ -46,7 +46,7 @@ jobs:
           fi
           echo "tested=$tested" >>"$GITHUB_OUTPUT"
           if [ "$tested" = false ]; then
-            echo "この CPU では、IDE をテストできない（golang/go#81238）"
+            echo "cannot test the IDE on this CPU (golang/go#81238)"
             [ "${{ inputs.last }}" != true ]
           fi
       # Windows で、スクリプトの改行が変わらないようにする
@@ -58,7 +58,7 @@ jobs:
         with:
           name: package
           path: files
-      - name: IDE のインストール
+      - name: Install the IDE
         if: steps.cpu.outputs.tested == 'true'
         run: |
           case "$RUNNER_OS" in
@@ -99,7 +99,7 @@ jobs:
           Set-ItemProperty $key ACP 932
           Set-ItemProperty $key OEMCP 932
           Set-Culture ja-JP
-      - name: テスト
+      - name: Test
         if: steps.cpu.outputs.tested == 'true' && runner.os != 'Windows'
         run: |
           test=(node extras/test-ide.js --ide "$IDE" --files files --work "$RUNNER_TEMP/ide-test")
@@ -109,13 +109,13 @@ jobs:
             "${test[@]}"
           fi
       # Git の bash から起動すると、管理者の特権で、書き込めないフォルダにも書けてしまう
-      - name: テスト (Windows)
+      - name: Test (Windows)
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node extras/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
       # WSL 2 から make deploy で入れた Core。ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC と MAME、最初の
       # ビルドでの GDB の取得）で結果が変わる項目だけを、IDE の画面で確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
-      - name: WSL 2 の用意
+      - name: Set up WSL 2
         id: wsl
         if: (!cancelled()) && steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
@@ -133,7 +133,7 @@ jobs:
           wsl -d Ubuntu-24.04 -u tester --cd $env:GITHUB_WORKSPACE -- cp -r . /home/tester/repository
           Copy-Item -Recurse tools "$env:RUNNER_TEMP\tools"
           & "$env:RUNNER_TEMP\tools\fetch-tools.bat" sdcc mame
-      - name: make deploy で入れた Core のテスト
+      - name: Test the Core copied by make deploy
         if: (!cancelled()) && steps.wsl.outcome == 'success'
         shell: pwsh
         env:
@@ -147,11 +147,11 @@ jobs:
             wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository -- make deploy
             $got = (Get-ChildItem $core -Name) -join ' '
             $want = (Select-String '^version=(.*)' platform.txt).Matches[0].Groups[1].Value
-            if ($got -ne $want -or !(Test-Path "$core\$want\boards.txt")) { throw "Core が違います：$got" }
-            if (Test-Path "$book\hardware\Z80Core\z80") { throw "スケッチブックに、前の Core が残っています：$book" }
+            if ($got -ne $want -or !(Test-Path "$core\$want\boards.txt")) { throw "wrong Core: $got" }
+            if (Test-Path "$book\hardware\Z80Core\z80") { throw "the previous Core is left in the sketchbook: $book" }
           }
           # Arduino IDE の設定がないとき
-          if ([Environment]::GetFolderPath('MyDocuments') -notlike '*\ドキュメント') { throw '「ドキュメント」が日本語名ではありません' }
+          if ([Environment]::GetFolderPath('MyDocuments') -notlike '*\ドキュメント') { throw 'the Documents folder does not have a Japanese name' }
           Deploy "$env:USERPROFILE\OneDrive\ドキュメント\Arduino"
           # Arduino IDE の設定で、スケッチブックの場所を変えているとき（IDE は、デバッグの開始にはこの設定を使わない）。
           # WSL は、Windows の PATH を引き継がない設定にする

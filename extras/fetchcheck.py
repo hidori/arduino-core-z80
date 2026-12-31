@@ -27,9 +27,9 @@ WINDOWS = os.name == "nt"
 ROM, SYSTRACK = "24886009.bin", "cpm22-systrack.bin"
 # 取得の失敗のときに表示する内容（正規表現）：サーバーの動作 → (ツール, ROM)
 MESSAGES = {
-    "missing": ("cannot download: |ダウンロードできませんでした: ", r"404"),
-    "wrong": ("SHA256 does not match: |SHA256 が一致しません: ", r"SHA1 mismatch: |の SHA1 が一致しません"),
-    "short": ("cannot download: |SHA256 does not match: |ダウンロードできませんでした: ", r"error: |curl: "),
+    "missing": ("cannot download: ", r"404"),
+    "wrong": ("SHA256 does not match: ", "SHA1 mismatch: "),
+    "short": ("cannot download: |SHA256 does not match: ", r"error: |curl: "),
 }
 
 
@@ -82,7 +82,7 @@ def copy_core(source, dest, url):
         with open(path, encoding="utf-8", newline="") as f:
             text, n = re.subn(r"https://[^\s\"'/]+", url, f.read())
         if not n:
-            raise RuntimeError("取得先がありません：%s" % path)
+            raise RuntimeError("no download URL in the file: %s" % path)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)
     return tools
@@ -122,11 +122,11 @@ def check_tools(source, work, env):
             for server.mode, (message, _) in MESSAGES.items():
                 code, output = run(tools, "fetch-tools", ["gdb"], env)
                 if code == 0 or not re.search(message, output):
-                    return "%s：失敗の理由を示して終わるべきが、終了コード %d：\n%s" % (server.mode, code, output)
+                    return "%s: should show the reason and fail, but the exit code is %d:\n%s" % (server.mode, code, output)
                 if sorted(os.listdir(tools)) != sorted(before):
-                    return "%s：途中のファイルが残っています：%s" % (server.mode, set(os.listdir(tools)) ^ set(before))
+                    return "%s: partial files are left: %s" % (server.mode, set(os.listdir(tools)) ^ set(before))
                 if deps and files_in(os.path.join(tools, "deps")) != sorted(os.path.normpath(n) for n in old):
-                    return "%s：前に取得したツールが変わりました：%s" % (
+                    return "%s: the tools downloaded before have changed: %s" % (
                         server.mode, files_in(os.path.join(tools, "deps")))
         return None
     finally:
@@ -154,7 +154,7 @@ def check_rom(source, work, env, rom_dir):
                 text, n = re.subn(r"(?i)(img_?zip_?sha1 ?= ?'?)[0-9a-f]{40}",
                                   lambda m: m.group(1) + hashlib.sha1(image).hexdigest(), f.read())
             if n != 1:
-                return "CF イメージの SHA1 の行がありません：%s" % path
+                return "no line with the SHA1 of the CF image: %s" % path
             with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
         dest, tmp = os.path.join(work, "roms"), os.path.join(work, "tmp")
@@ -173,13 +173,13 @@ def check_rom(source, work, env, rom_dir):
             code, output = run(tools, "fetch-rc2014", [dest], env)
             found = files_in(dest)
             if found != sorted(os.path.join("rc2014pro", name) for name in want):
-                return code, output, "ファイルが違います：%s\n%s" % (found, output)
+                return code, output, "wrong files: %s\n%s" % (found, output)
             for name in want:
                 with open(os.path.join(dest, "rc2014pro", name), "rb") as f:
                     if f.read() != real[name]:
-                        return code, output, "中身が違います：%s\n%s" % (name, output)
+                        return code, output, "wrong contents: %s\n%s" % (name, output)
             if os.listdir(tmp):
-                return code, output, "途中のファイルが残っています：%s" % os.listdir(tmp)
+                return code, output, "partial files are left: %s" % os.listdir(tmp)
             return code, output, None
 
         for files, want in (({}, []), ({"24886009.BIN": real[ROM]}, [ROM])):
@@ -187,20 +187,20 @@ def check_rom(source, work, env, rom_dir):
             for server.mode, (_, message) in MESSAGES.items():
                 code, output, error = fetch(want)
                 if error:
-                    return "%s：%s" % (server.mode, error)
+                    return "%s: %s" % (server.mode, error)
                 if code == 0 or not re.search(message, output):
-                    return "%s：失敗の理由を示して終わるべきが、終了コード %d：\n%s" % (server.mode, code, output)
+                    return "%s: should show the reason and fail, but the exit code is %d:\n%s" % (server.mode, code, output)
         # 残りの 1 つだけを取得する。サーバーが混んでいれば、やり直す
         server.files["CPM%20Inc%20Transient%20Apps%20SIO2.img.zip"] = image
         server.busy, server.requests = 1, []
         code, output, error = fetch([ROM, SYSTRACK])
         if error or code != 0 or server.requests != ["CPM%20Inc%20Transient%20Apps%20SIO2.img.zip"] * 2:
-            return "やり直し：%s（終了コード %d、要求 %s）\n%s" % (error, code, server.requests, output)
+            return "retry: %s (exit code %d, requests %s)\n%s" % (error, code, server.requests, output)
         # 取得済みなら、何も要求しない
         server.requests = []
         code, output, error = fetch([ROM, SYSTRACK])
         if error or code != 0 or server.requests:
-            return "取得済みのとき：%s（終了コード %d、要求 %s）\n%s" % (error, code, server.requests, output)
+            return "already downloaded: %s (exit code %d, requests %s)\n%s" % (error, code, server.requests, output)
         return None
     finally:
         server.close()

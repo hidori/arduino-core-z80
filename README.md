@@ -526,7 +526,7 @@ Arduino CLI と、「[リポジトリの Core を使う](#リポジトリの-cor
 
 - SDCC は PATH に追加しておく。MAME、ROM フォルダ、Python 3、GDB は、「[設定](#設定)」の環境変数でも指定できる。
 - ほかの手元の設定は使わない（`platform.local.txt` と `boards.local.txt`、Arduino CLI・GDB・MAME の設定ファイル、`ARDUINO_` や `SDCC_` で始まる環境変数など）。
-- 「ビルド」と「標準ライブラリ」の項目では、ボードマネージャでインストールされる版の SDCC を `build/test-cpm/` に取得して使う。スケッチ 2 個（`multi_file-1` と `Large`）と、ほかの項目が行うビルド（エクスポート、設定、失敗など）では、PATH の SDCC を使う。
+- 名前が `build/` で始まる項目と `standard-library` では、ボードマネージャでインストールされる版の SDCC を `build/test-cpm/` に取得して使う。スケッチ 2 個（`multi_file-1` と `Large`）と、ほかの項目が行うビルド（エクスポート、設定、失敗など）では、PATH の SDCC を使う。
 
 ### Linux / macOS
 
@@ -539,7 +539,7 @@ make test
 一部の項目だけを確かめるときは、項目の名前か、名前の `/` より後を指定する。
 
 ```sh
-make test TESTS="実行/Large コマンドライン"
+make test TESTS="run/Large command-line"
 ```
 
 ### Windows
@@ -553,7 +553,7 @@ python extras\test-cpm.py
 一部の項目だけを確かめるときは、項目の名前か、名前の `/` より後を指定する。
 
 ```bat
-python extras\test-cpm.py 実行/Large コマンドライン
+python extras\test-cpm.py run/Large command-line
 ```
 
 ### 自動テスト

@@ -30,7 +30,7 @@ tools:
 	tools/fetch-tools.sh gdb
 
 # E2E テスト（ビルド、MAME の RC2014 上の CP/M での実行、書き込み、GDB でのデバッグ。extras/test-cpm.py を参照）。
-# 一部の項目だけを確かめる場合：make test TESTS="実行/Large コマンドライン"
+# 一部の項目だけを確かめる場合：make test TESTS="run/Large command-line"
 test:
 	python3 extras/test-cpm.py $(TESTS)
 
@@ -45,8 +45,8 @@ test:
 # 前の Core を残して、エラーにする。
 # tools/deps（この環境の OS 用の GDB など）はコピーしない。Windows 用の GDB は、ビルドのときに取得される。
 deploy:
-	@test -n "$(VENDOR)" -a -n "$(ARCH)" -a -n "$(VERSION)" || { echo "error: VENDOR / ARCH / VERSION が空です" >&2; exit 1; }
-	$(if $(Z80CORE_SKETCHBOOK_DIR),@echo "note: Z80CORE_SKETCHBOOK_DIR は使いません（Core は、スケッチブックではなく Arduino15 フォルダに入れます）。.env か環境変数から消せます。")
+	@test -n "$(VENDOR)" -a -n "$(ARCH)" -a -n "$(VERSION)" || { echo "error: VENDOR / ARCH / VERSION is empty" >&2; exit 1; }
+	$(if $(Z80CORE_SKETCHBOOK_DIR),@echo "note: Z80CORE_SKETCHBOOK_DIR is not used (the Core goes to the Arduino15 folder instead of the sketchbook). You can remove it from .env or the environment.")
 	@set -e; \
 	data='$(Z80CORE_ARDUINO15_DIR)'; \
 	copy=; \
@@ -55,24 +55,24 @@ deploy:
 		copy=$$(extras/win-arduino-dir.sh user); \
 		copy="$$copy/hardware/$(VENDOR)/$(ARCH)"; \
 	fi; \
-	[ -d "$$data" ] || { echo "error: Arduino15 フォルダがありません（Arduino IDE を一度起動すると作られます）: $$data" >&2; exit 1; }; \
+	[ -d "$$data" ] || { echo "error: the Arduino15 folder does not exist (starting Arduino IDE once creates it): $$data" >&2; exit 1; }; \
 	dest="$$data/packages/$(VENDOR)/hardware/$(ARCH)"; \
 	new="$$data/packages/$(VENDOR)/hardware/.$(ARCH).new"; \
 	old="$$data/packages/$(VENDOR)/hardware/.$(ARCH).old"; \
 	for d in "$$dest" "$$dest"/* "$${copy:-$$dest}"; do \
 		if [ -e "$$d/.git" ] || [ "$$d" -ef . ]; then \
-			echo "error: リポジトリのクローンがあるので、Core をコピーできません: $$d" >&2; \
-			echo "       ほかの場所に移すか、削除してから、もう一度実行してください。" >&2; \
+			echo "error: cannot copy the Core because a clone of the repository is there: $$d" >&2; \
+			echo "       Move it to another place or delete it, and run this again." >&2; \
 			exit 1; \
 		fi; \
 	done; \
 	echo "deploy: $$dest/$(VERSION)"; \
 	gone() { [ ! -e "$$1" ] && [ ! -L "$$1" ]; }; \
 	busy() { \
-		echo "       Arduino IDE と、IDE から起動した MAME を閉じてから、もう一度実行してください。" >&2; \
+		echo "       Close Arduino IDE and the MAME started from it, and run this again." >&2; \
 		exit 1; }; \
 	if gone "$$dest" && ! gone "$$old"; then mv "$$old" "$$dest" || busy; fi; \
-	rm -rf "$$new" "$$old" || { echo "error: 前回のコピーの残りを削除できません: $$new $$old" >&2; busy; }; \
+	rm -rf "$$new" "$$old" || { echo "error: cannot delete what the previous copy left: $$new $$old" >&2; busy; }; \
 	mkdir -p "$$new/$(VERSION)"; \
 	cp -R $(CORE_FILES) "$$new/$(VERSION)/"; \
 	rm -rf "$$new/$(VERSION)/tools/deps"; \
@@ -80,14 +80,14 @@ deploy:
 	{ gone "$$dest" || move "$$dest" "$$old"; } && move "$$new" "$$dest" || { \
 		if gone "$$dest" && ! gone "$$old"; then move "$$old" "$$dest" || true; fi; \
 		rm -rf "$$new" || true; \
-		echo "error: Core を置き換えられません。" >&2; \
-		if ! gone "$$dest"; then echo "       前の Core は、そのまま残っています。" >&2; \
-		elif ! gone "$$old"; then echo "       前の Core は $$old にあります。次の make deploy で元に戻します。" >&2; fi; \
+		echo "error: cannot replace the Core." >&2; \
+		if ! gone "$$dest"; then echo "       The previous Core is still there." >&2; \
+		elif ! gone "$$old"; then echo "       The previous Core is in $$old. The next make deploy puts it back." >&2; fi; \
 		busy; }; \
-	rm -rf "$$old" || echo "warning: Core は置き換えましたが、前の Core の一部を削除できません（使用中です）: $$old" >&2; \
+	rm -rf "$$old" || echo "warning: the Core was replaced, but some files of the previous Core cannot be deleted (in use): $$old" >&2; \
 	[ -n "$$copy" ] || exit 0; \
 	old="$${copy%/*}/.$(ARCH).old"; \
 	gone "$$copy" || { rm -rf "$$old" && move "$$copy" "$$old"; } || { \
-		echo "error: Core はコピーしましたが、スケッチブックにある前の Core を削除できません: $$copy" >&2; \
+		echo "error: the Core was copied, but the previous Core in the sketchbook cannot be deleted: $$copy" >&2; \
 		busy; }; \
-	rm -rf "$$old" || echo "warning: スケッチブックにあった前の Core の一部を削除できません（使用中です）: $$old" >&2
+	rm -rf "$$old" || echo "warning: some files of the previous Core that was in the sketchbook cannot be deleted (in use): $$old" >&2

@@ -89,7 +89,7 @@ def read_ihx(path):
     mem = {}
     upper = 0
     if not os.path.isfile(path):
-        die("ファイルがありません: %s" % path)
+        die("file not found: %s" % path)
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
@@ -103,7 +103,7 @@ def read_ihx(path):
             elif typ == 4:
                 upper = ((b[4] << 8) | b[5]) << 16
     if not mem:
-        die("コードがありません: %s" % path)
+        die("no code in the file: %s" % path)
     lo, hi = min(mem), max(mem) + 1
     return lo, bytes(mem.get(a, 0) for a in range(lo, hi))
 
@@ -4586,19 +4586,19 @@ def main(argv):
         a = argv[i]
         if a.startswith("--") and a[2:] in opts:
             if i + 1 >= len(argv):
-                die("%s の値がありません" % a)
+                die("missing value for %s" % a)
             if isinstance(opts[a[2:]], list):
                 opts[a[2:]].append(argv[i + 1])
             else:
                 opts[a[2:]] = argv[i + 1]
             i += 2
         elif a.startswith("--"):
-            die("不明なオプションです: %s" % a)
+            die("unknown option: %s" % a)
         else:
             pos.append(a)
             i += 1
     if len(pos) != 2:
-        die("使い方: cdb2elf.py <入力 .ihx> <出力 .elf> [オプション...]")
+        die("usage: cdb2elf.py <input .ihx> <output .elf> [options...]")
     ihx, out = pos
     stem = os.path.splitext(ihx)[0]
     dirs, files = list(opts["src"]), []
@@ -4610,7 +4610,7 @@ def main(argv):
                      SourceFinder(dirs, files))
     if opts["gdb-script"]:
         if not opts["tdesc"]:
-            die("--gdb-script には --tdesc が必要です")
+            die("--gdb-script requires --tdesc")
         write_gdb_script(opts["gdb-script"], out, opts["tdesc"], int(opts["port"]), opts["gdb"],
                          opts["python"], unwind)
 

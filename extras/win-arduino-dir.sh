@@ -18,15 +18,15 @@ esac
 
 # Arduino15 フォルダを指定する方法（環境変数と .env の 2 つ）
 manual() {
-	echo "       $1、Z80CORE_ARDUINO15_DIR に Arduino15 フォルダ（例：/mnt/c/Users/<ユーザー名>/AppData/Local/Arduino15）を指定してください。" >&2
-	echo "       - 環境変数：export Z80CORE_ARDUINO15_DIR=<フォルダ>" >&2
-	echo "       - .env（リポジトリ直下。.env.example をコピーして作る）：Z80CORE_ARDUINO15_DIR=<フォルダ>" >&2
+	echo "       $1, set Z80CORE_ARDUINO15_DIR to the Arduino15 folder (example: /mnt/c/Users/<user name>/AppData/Local/Arduino15)." >&2
+	echo "       - environment variable: export Z80CORE_ARDUINO15_DIR=<folder>" >&2
+	echo "       - .env (in the root of the repository; copy .env.example to create it): Z80CORE_ARDUINO15_DIR=<folder>" >&2
 }
 
 # WSL でなければ、Windows 側のフォルダは探せない
 if ! grep -qi microsoft /proc/version 2>/dev/null && [ -z "${WSL_DISTRO_NAME:-}" ]; then
-	echo "error: make deploy は、WSL から Windows 版の Arduino IDE に Core をコピーするためのものです（この環境は WSL ではありません）。" >&2
-	manual "コピー先を指定するときは"
+	echo "error: make deploy copies the Core from WSL to Arduino IDE for Windows (this is not WSL)." >&2
+	manual "To specify the destination"
 	exit 1
 fi
 
@@ -44,12 +44,12 @@ run_windows() {
 	err=$(mktemp)
 	out=$("$powershell" -NoProfile -Command "$utf8 $1" 2>"$err" | tr -d '\r') || true
 	if [ -z "$out" ]; then
-		echo "error: Arduino IDE のフォルダを自動で探せません: Windows の PowerShell を実行できませんでした: $powershell" >&2
+		echo "error: cannot find the folder of Arduino IDE: failed to run PowerShell of Windows: $powershell" >&2
 		if [ -s "$err" ]; then
-			echo "       （エラー：$(tr -d '\r' <"$err" | tr '\n' ' ' | sed 's/ *$//')）" >&2
+			echo "       ($(tr -d '\r' <"$err" | tr '\n' ' ' | sed 's/ *$//'))" >&2
 		fi
-		echo "       WSL で Windows のプログラムを実行する機能（interop）が無効か、C ドライブが WSL から見えない可能性があります。" >&2
-		manual "自動で探さずに済ませるには"
+		echo "       WSL may not be able to run Windows programs (interop is disabled), or drive C may not be mounted in WSL." >&2
+		manual "To skip the search"
 		rm -f "$err"
 		exit 1
 	fi

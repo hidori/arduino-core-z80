@@ -44,14 +44,14 @@ Linux-x86_64)
 	platform=linux-x86_64
 	sha256() { sha256sum "$1" | cut -d' ' -f1; }
 	;;
-*) die "この環境には対応していません: $(uname -s) $(uname -m)" ;;
+*) die "unsupported platform: $(uname -s) $(uname -m)" ;;
 esac
 
 [ $# -ge 1 ] || set -- sdcc mame gdb python
 for tool in "$@"; do
 	case $tool in
 	sdcc | mame | gdb | python) ;;
-	*) die "不明なツール: $tool" ;;
+	*) die "unknown tool: $tool" ;;
 	esac
 done
 
@@ -85,11 +85,11 @@ while read -r _ _ package hash url; do
 	echo "download: $package"
 	# Authorization：Homebrew の配布元（GitHub Packages）が求める、だれでも同じ値
 	curl -fsSL --retry 3 --connect-timeout 30 -H "Authorization: Bearer QQ==" \
-		-o "$tmp/dl/$name" "$url" || die "ダウンロードできませんでした: ${package}（${url}）"
-	[ "$(sha256 "$tmp/dl/$name")" = "$hash" ] || die "SHA256 が一致しません: ${package}（${url}）"
+		-o "$tmp/dl/$name" "$url" || die "cannot download: $package ($url)"
+	[ "$(sha256 "$tmp/dl/$name")" = "$hash" ] || die "SHA256 does not match: $package ($url)"
 	tar -xzf "$tmp/dl/$name" -C "$new/Cellar"
 	rm "$tmp/dl/$name"
-	[ -d "$new/Cellar/$package" ] || die "展開したフォルダがありません: $package"
+	[ -d "$new/Cellar/$package" ] || die "the extracted folder is missing: $package"
 done <"$new/packages"
 
 # ---------------------------------------------------------------------------
@@ -211,4 +211,4 @@ if [ -e "$deps" ]; then
 	mv "$deps" "$tmp/old"
 fi
 mv "$new" "$deps"
-echo "installed: ${deps}（${tools}）"
+echo "installed: $deps ($tools)"

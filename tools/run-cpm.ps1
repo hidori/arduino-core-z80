@@ -55,6 +55,19 @@ function Fail([string]$msg) {
     exit 1
 }
 
+# Windows without Python has a python.exe that only shows how to install it from Microsoft Store and fails
+function Test-Python {
+    $found = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) { return $false }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $found.Path, '--version'
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    try { $p = [System.Diagnostics.Process]::Start($psi) } catch { return $false }
+    $p.WaitForExit()
+    return $p.ExitCode -eq 0
+}
+
 $all = [Environment]::GetCommandLineArgs()
 $self = [IO.Path]::GetFileName($PSCommandPath)
 $start = -1
@@ -99,12 +112,12 @@ if ($optPython) {
     $python = @($env:Z80CORE_PYTHON)
 } elseif ($defaultPython) {
     $python = @($defaultPython)
-} elseif (Get-Command python -ErrorAction SilentlyContinue) {
+} elseif (Test-Python) {
     $python = @('python')
 } elseif (Get-Command py -ErrorAction SilentlyContinue) {
     $python = @('py', '-3')
 } else {
-    Fail "Python 3 not found (set tools.mame.python or Z80CORE_PYTHON)"
+    Fail "Python 3 not found (install Python 3 and add it to PATH, or set tools.mame.python in platform.local.txt or the environment variable Z80CORE_PYTHON)"
 }
 
 if ($optRomDir) {
@@ -165,9 +178,17 @@ $img = Join-Path $work 'disk.hd'
 $pyargs = @()
 if ($python.Length -gt 1) { $pyargs = @($python[1..($python.Length - 1)]) }
 $env:PYTHONIOENCODING = 'utf-8'  # Arduino IDE / CLI read the messages in UTF-8
-& $python[0] @pyargs (Join-Path $PSScriptRoot 'mkdisk.py') "--system=$systrack" $img $target
+try {
+    & $python[0] @pyargs (Join-Path $PSScriptRoot 'mkdisk.py') "--system=$systrack" $img $target
+} catch [System.Management.Automation.CommandNotFoundException] {
+    Fail "Python 3 not found: $python (install Python 3 and add it to PATH, or set tools.mame.python in platform.local.txt or the environment variable Z80CORE_PYTHON)"
+}
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Output "File on CP/M: A:$name.COM"
-& $mame rc2014pro -rompath $romdir -cfg_directory $cfgdir -hard $img -bus:5:sio:rs232a terminal -skip_gameinfo -window -autoboot_delay 3 -autoboot_command ('CPM\nA:' + $name + '\n') @extra
+try {
+    & $mame rc2014pro -rompath $romdir -cfg_directory $cfgdir -hard $img -bus:5:sio:rs232a terminal -skip_gameinfo -window -autoboot_delay 3 -autoboot_command ('CPM\nA:' + $name + '\n') @extra
+} catch [System.Management.Automation.CommandNotFoundException] {
+    Fail "MAME not found: $mame (install MAME and add it to PATH, or set tools.mame.mame in platform.local.txt or the environment variable Z80CORE_MAME)"
+}
 exit $LASTEXITCODE

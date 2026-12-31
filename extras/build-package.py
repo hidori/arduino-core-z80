@@ -84,7 +84,7 @@ def git(*args):
 def find_one(pattern, text, what):
     found = re.findall(pattern, text, re.MULTILINE)
     if len(found) != 1:
-        raise SystemExit("error: %s が %d 個見つかりました" % (what, len(found)))
+        raise SystemExit("error: found %s %d times" % (what, len(found)))
     return found[0]
 
 
@@ -104,7 +104,7 @@ def rewrite_lines(name, text, rewrites):
     lines = text.split("\n")
     for old, new in rewrites:
         if lines.count(old) != 1:
-            raise SystemExit("error: %s に「%s」の行がちょうど 1 つありません" % (name, old))
+            raise SystemExit("error: %s must have exactly one \"%s\" line" % (name, old))
         i = lines.index(old)
         lines[i:i + 1] = new
     return "\n".join(lines)
@@ -137,13 +137,13 @@ def build_core(version, tools_version, out):
             mode = 0o755 if attributes.startswith("100755") else 0o644
             add_file(tar, "%s/%s" % (root, name), data, mtime, mode)
     if rewrites:
-        raise SystemExit("error: 書き換えるファイルがありません：%s" % ", ".join(rewrites))
+        raise SystemExit("error: the file to rewrite does not exist: %s" % ", ".join(rewrites))
     return path
 
 
 def build_tools(out):
     """z80-tools のアーカイブを作り、インデックスの項目（URL を除く）を返す"""
-    version = find_one(r"^version (\S+)$", read("tools", "tools.txt"), "tools.txt の version")
+    version = find_one(r"^version (\S+)$", read("tools", "tools.txt"), "version in tools.txt")
     root = "%s-%s" % (TOOLS, version)
     path = os.path.join(out, root + ".tar.bz2")
     with tarfile.open(path, "w:bz2") as tar:
@@ -169,13 +169,13 @@ def main():
     os.makedirs(args.out, exist_ok=True)
 
     platform_txt = read("platform.txt")
-    version = find_one(r"^version=(\S+)$", platform_txt, "platform.txt の version")
+    version = find_one(r"^version=(\S+)$", platform_txt, "version in platform.txt")
     url = "%s/%s" % (DOWNLOAD, version)     # リリースのタグは、公式の Core と同じく、版の番号だけ
 
     tools = tools_entry(*build_tools(args.out), url)
     core = build_core(version, tools["version"], args.out)
     platform = {
-        "name": find_one(r"^name=(.+)$", platform_txt, "platform.txt の name"),
+        "name": find_one(r"^name=(.+)$", platform_txt, "name in platform.txt"),
         "architecture": "z80",
         "version": version,
         "category": "Contributed",

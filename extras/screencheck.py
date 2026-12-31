@@ -28,7 +28,7 @@ def read_png(path):
         if kind == b"IHDR":
             width, height = int.from_bytes(body[:4], "big"), int.from_bytes(body[4:8], "big")
             if body[8] != 8 or body[9] not in (2, 6):
-                raise ValueError("対応していない形式の PNG です：%s" % path)
+                raise ValueError("unsupported PNG format: %s" % path)
             bpp = 3 if body[9] == 2 else 4
         elif kind == b"IDAT":
             idat += body
@@ -68,7 +68,7 @@ def check_screen(path, sketch, expected):
     lines = BOOT_LINES + ["A>A:" + name] + expected.splitlines()
     width, height, rows = read_png(path)
     if (width, height) != (COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT):
-        return "画面の大きさが違います（%d x %d）" % (width, height)
+        return "wrong screen size (%d x %d)" % (width, height)
     shapes, chars = {}, {}
     for r in range(ROWS):
         text = (lines[r] if r < len(lines) else "").ljust(COLUMNS)
@@ -82,7 +82,7 @@ def check_screen(path, sketch, expected):
             else:
                 ok = shapes.setdefault(char, shape) == shape and chars.setdefault(shape, char) == char
             if not ok:
-                return "画面の %d 行目の %d 文字目が「%s」ではありません（あるべき行「%s」）" % (r + 1, c + 1, char, text.rstrip())
+                return "screen line %d, column %d is not \"%s\" (expected line: \"%s\")" % (r + 1, c + 1, char, text.rstrip())
     return None
 
 

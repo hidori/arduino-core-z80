@@ -179,7 +179,7 @@ class Homebrew:
             if found:
                 sha256 = a["sh.brew.bottle.digest"]
                 return found.group(1), sha256, "%s/blobs/sha256:%s" % (image, sha256)
-        raise SystemExit("error: %s の bottle（%s）がありません" % (name, tag))
+        raise SystemExit("error: %s has no bottle (%s)" % (name, tag))
 
     def rows(self, platform):
         wanted = {t: closure(roots, HOMEBREW_EXCLUDE, lambda n: self.dependencies(n, platform))

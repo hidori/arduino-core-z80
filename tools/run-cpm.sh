@@ -55,13 +55,13 @@ while [ $# -ge 1 ]; do
 done
 
 [ $# -ge 1 ] || {
-	echo "usage: $0 [--mame=...] [--rom-dir=...] [--python=...] <.COM ファイル> [MAME のオプション...]" >&2
+	echo "usage: $0 [--mame=...] [--rom-dir=...] [--python=...] <.COM file> [MAME options...]" >&2
 	exit 1
 }
 com=$1
 shift
 [ -f "$com" ] || {
-	echo "error: ファイルがありません: $com" >&2
+	echo "run-cpm: file not found: $com" >&2
 	exit 1
 }
 
@@ -80,12 +80,20 @@ if [ -n "$opt_rom_dir" ]; then
 	rom_dir_from="--rom-dir / tools.mame.rom_dir"
 elif [ -n "${Z80CORE_ROM_DIR:-}" ]; then
 	rom_dir=$Z80CORE_ROM_DIR
-	rom_dir_from="環境変数 Z80CORE_ROM_DIR"
+	rom_dir_from="environment variable Z80CORE_ROM_DIR"
 else
 	rom_dir=$(sh "$tools/fetch-rc2014.sh" --print-dir)
-	rom_dir_from="既定"
+	rom_dir_from=default
 fi
 python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
+command -v "$mame_cmd" >/dev/null 2>&1 || {
+	echo "run-cpm: MAME not found: $mame_cmd (install MAME and add it to PATH, or set tools.mame.mame in platform.local.txt or the environment variable Z80CORE_MAME)" >&2
+	exit 1
+}
+command -v "$python" >/dev/null 2>&1 || {
+	echo "run-cpm: Python 3 not found: $python (install Python 3 and add it to PATH, or set tools.mame.python in platform.local.txt or the environment variable Z80CORE_PYTHON)" >&2
+	exit 1
+}
 
 # ROM は MAME の既定のレイアウトで置く。MAME は rc2014pro の ROM を
 # <ROM ディレクトリ>/{rc2014pro,rc2014}/ と、同名の .zip から探す
@@ -94,10 +102,9 @@ python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
 # ROM かシステムトラックがなければ、fetch-rc2014.sh で ROM フォルダに取得する。
 systrack=$rom_dir/rc2014pro/cpm22-systrack.bin
 if { [ ! -f "$rom_dir/rc2014pro/24886009.bin" ] && [ ! -f "$rom_dir/rc2014pro.zip" ]; } || [ ! -f "$systrack" ]; then
-	echo "ROM フォルダ（${rom_dir_from}）に RC2014 の ROM と CP/M のシステムトラックを取得します: $rom_dir"
+	echo "Downloading the RC2014 ROM and the CP/M system track to the ROM folder ($rom_dir_from): $rom_dir"
 	sh "$tools/fetch-rc2014.sh" "$rom_dir" || {
-		echo "error: ROM フォルダ（${rom_dir_from}）への取得に失敗しました: $rom_dir" >&2
-		echo "       失敗の内容は上のメッセージを参照してください。" >&2
+		echo "run-cpm: failed to download to the ROM folder ($rom_dir_from): $rom_dir (see the message above)" >&2
 		exit 1
 	}
 fi
@@ -136,7 +143,7 @@ cp "$com" "$work/$name.COM"
 # CF カードの A: ドライブのイメージを作る（MAME は拡張子 .hd のイメージを受け付ける）。
 "$python" "$tools/mkdisk.py" --system="$systrack" "$work/disk.hd" "$work/$name.COM"
 
-echo "CP/M 上のファイル：A:$name.COM"
+echo "File on CP/M: A:$name.COM"
 exec "$mame_cmd" rc2014pro \
 	-rompath "$rom_dir" \
 	-cfg_directory "$cfg_dir" \

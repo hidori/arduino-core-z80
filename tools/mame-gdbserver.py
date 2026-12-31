@@ -802,14 +802,14 @@ def relay(port):
         waited = time.monotonic() - start
         if not notified and waited > NOTICE_TIME:
             notified.append(True)
-            sys.stderr.write("mame-gdbserver: ポート %d で、MAME が待ち始めるのを待っています\n" % port)
+            sys.stderr.write("mame-gdbserver: waiting for MAME to listen on port %d\n" % port)
             sys.stderr.flush()
         return waited < CONNECT_TIMEOUT and not gdb.closed
 
     connect(port, connected, waiting)
     if not connected:
         if not gdb.closed:
-            sys.stderr.write("mame-gdbserver: error: ポート %d で待っている MAME がありません\n" % port)
+            sys.stderr.write("mame-gdbserver: error: MAME is not listening on port %d\n" % port)
         return 1
     link = Relay(gdb, connected[0])
     while not link.closed:
@@ -835,7 +835,7 @@ def main(argv):
     try:
         listener = listen(port, wanted)
     except OSError as e:
-        say("error: ポート %d で GDB を待てません（%s）" % (port, e))
+        say("error: cannot listen for GDB on port %d (%s)" % (port, e))
         return 1
     if not listener:
         return 0
@@ -853,7 +853,7 @@ def main(argv):
             else:
                 gdb = listener.accept()
                 if not gdb and time.monotonic() - begin > GDB_TIMEOUT:
-                    say("error: GDB が接続しません")
+                    say("error: GDB did not connect")
                     return 1
 
             if role is None:
@@ -862,7 +862,7 @@ def main(argv):
                     mame_port = free_port()
                     machine = Machine(command + ["-debug", "-debugger", "gdbstub", "-debugger_port", str(mame_port)])
                 elif role is False:
-                    say("このスケッチは、すでにデバッグ中です。新しいデバッグは終了します。")
+                    say("This sketch is already being debugged. The new debug session ends.")
             if machine:
                 if gdb and mame is None:
                     mame = []
@@ -874,7 +874,7 @@ def main(argv):
                     turn.ready()
                 asked = turn.asked_to_end()
                 if asked:
-                    say("新しいデバッグが始まったため、このデバッグは終了します。")
+                    say("A new debug session has started. This one ends.")
                     machine.kill()
                 if not machine.running():
                     if not link and not asked:

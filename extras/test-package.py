@@ -109,7 +109,7 @@ def make_local_index(files, work):
         index = json.load(f)
     package = index["packages"][0]
     if re.match("arduino", package["maintainer"], re.I):
-        raise Failure("%s の maintainer が、公式の Core のものに見えます：%s" % (INDEX, package["maintainer"]))
+        raise Failure("the maintainer of %s looks like that of an official Core: %s" % (INDEX, package["maintainer"]))
     new, = package["platforms"]
     for a in [new] + [s for t in package["tools"] for s in t["systems"]]:
         source = os.path.join(files, a["archiveFileName"])
@@ -143,7 +143,7 @@ class Tester:
         self.work, self.window = work, window
         self.cli = shutil.which("arduino-cli")
         if not self.cli:
-            raise Failure("arduino-cli がありません")
+            raise Failure("arduino-cli not found")
         self.data = os.path.join(work, "data")
         self.artifacts = os.path.join(work, "artifacts")
         self.locked = os.path.join(work, "locked")
@@ -204,13 +204,13 @@ class Tester:
                 create()
             except OSError:
                 continue
-            raise Failure("書き込めないフォルダを用意できません（root や、管理者の特権では実行できません）")
+            raise Failure("cannot prepare a read-only folder (this does not work as root or an administrator)")
 
     def deps_bin(self, name):
         """一緒にインストールされたツールのコマンド"""
         found = glob.glob(os.path.join(glob.escape(self.tools), "*", "deps", "bin", name + (".exe" if WINDOWS else "")))
         if len(found) != 1:
-            raise Failure("ツールがありません：%s：%s" % (name, found))
+            raise Failure("missing tool: %s: %s" % (name, found))
         return found[0]
 
     def mame_env(self, name, *flags):
@@ -235,16 +235,16 @@ class Tester:
                 code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env or self.env,
                                       cwd=self.cwd, timeout=timeout, creationflags=flags).returncode
             except subprocess.TimeoutExpired:
-                code = "%d 秒で打ち切り" % timeout
+                code = "stopped after %d seconds" % timeout
         with open(log, encoding="utf-8", errors="replace") as f:
             output = f.read()
         if code != 0 and not (fail and isinstance(code, int)):
-            raise Failure("arduino-cli が失敗しました（%s）\n%s" % (code, output[-6000:]))
+            raise Failure("arduino-cli failed (%s)\n%s" % (code, output[-6000:]))
         if code == 0 and fail:
-            raise Failure("arduino-cli が失敗しません\n%s" % output[-6000:])
+            raise Failure("arduino-cli did not fail\n%s" % output[-6000:])
         # IDE は、インストールのときに UTF-8 でない文字を受け取ると、インストールを失敗にする
         if args[0] == "core" and "\ufffd" in output:
-            raise Failure("UTF-8 でない文字が表示されました\n" + output[-6000:])
+            raise Failure("the output has characters that are not UTF-8\n" + output[-6000:])
         return output
 
     def tree(self, version):
@@ -261,17 +261,17 @@ class Tester:
         output = self.run(["compile", "-v", "--warnings", "all", "-b", FQBN, "--build-path", build, sketch],
                           "%s-compile-%s" % (phase, name))
         if self.tools not in output.replace("/", os.sep):
-            raise Failure("一緒にインストールされた SDCC を使っていません")
+            raise Failure("the SDCC installed with the Core is not used")
         if "\ufffd" in output:
-            self.error("ビルドの出力に、UTF-8 でない文字があります\n" + output[-6000:])
+            self.error("the build output has characters that are not UTF-8\n" + output[-6000:])
         bad = [l for l in output.splitlines()
-               if re.search(r"\berror\b|warning:|-warning-|警告|\.adb'", l, re.I)]
+               if re.search(r"\berror\b|warning:|-warning-|\.adb'", l, re.I)]
         if bad:
-            self.error("ビルドの出力にエラーか警告があります：\n%s\n---- 出力の終わりの部分\n%s"
+            self.error("the build output has errors or warnings:\n%s\n---- end of the output\n%s"
                        % ("\n".join(bad[:20]), output[-6000:]))
         for ext in (".ino.com", ".ino.elf", ".ino.gdb"):
             if not os.path.exists(os.path.join(build, name + ext)):
-                self.error("%s%s が作られていません" % (name, ext))
+                self.error("%s%s was not created" % (name, ext))
         return build, output
 
     def rebuild(self, sketch, build, phase):
@@ -289,7 +289,7 @@ class Tester:
         self.compile(sketch, phase)
         changed = sorted(os.path.relpath(p, build) for p, time in objects().items() if before.get(p) != time)
         if not before or changed:
-            self.error("変わっていないファイルをコンパイルし直しました：%s" % " ".join(changed))
+            self.error("unchanged files were compiled again: %s" % " ".join(changed))
 
     def upload(self, sketch, build, expected, phase, env=None):
         """「書き込み」。MAME を 25 秒分だけ動かし、終わるときの画面を確かめる。-v は、使う MAME を確かめるために付ける。
@@ -303,16 +303,16 @@ class Tester:
              "--upload-property", "upload.params.verbose=", sketch],
             name, timeout=180, env=env or self.mame_env(name))
         if self.tools not in output.replace("/", os.sep):
-            raise Failure("一緒にインストールされた MAME を使っていません")
+            raise Failure("the MAME installed with the Core is not used")
         noise = [l for l in output.splitlines() if l.strip() and not re.search(UPLOAD_OUTPUT, l)]
         if noise:
-            raise Failure("余計な出力があります\n" + test_cpm.tail("\n".join(noise)))
+            raise Failure("unexpected output\n" + test_cpm.tail("\n".join(noise)))
         shots = [os.path.join(d, f) for d, _, files in os.walk(snap) for f in files]
         if len(shots) != 1:
-            raise Failure("MAME の画面が保存されていません\n" + output[-3000:])
+            raise Failure("the screen of MAME was not saved\n" + output[-3000:])
         error = screencheck.check_screen(shots[0], os.path.basename(sketch), test_cpm.read_text(expected))
         if error:
-            raise Failure("%s：%s" % (error, shots[0]))
+            raise Failure("%s: %s" % (error, shots[0]))
 
     def debug(self, label, sketch, build, scenario, phase):
         print("debug: %s" % label, flush=True)
@@ -321,7 +321,7 @@ class Tester:
         conf = debugcheck.debug_info(self.cli, FQBN, build, sketch, self.env)
         gdb = debugcheck.gdb_path_of(conf)
         if not os.path.normpath(conf["toolchainPath"]).startswith(self.tools) or not os.path.exists(gdb):
-            raise Failure("一緒にインストールされた GDB を使っていません：%s、%s" % (conf["toolchainPath"], gdb))
+            raise Failure("the GDB installed with the Core is not used: %s, %s" % (conf["toolchainPath"], gdb))
         breakpoints = [(os.path.join(sketch, f), l) for f, l in
                        test_cpm.SCENARIO_BREAKPOINTS.get(scenario.__name__, [])]
         s = debugcheck.DebugSession(conf, self.cwd, self.mame_env(name), log, gdb_cwd=sketch)
@@ -333,7 +333,7 @@ class Tester:
         finally:
             s.close()
         if error:
-            raise Failure("%s：%s\n%s" % (label, error, test_cpm.read_text(log)[-6000:]))
+            raise Failure("%s: %s\n%s" % (label, error, test_cpm.read_text(log)[-6000:]))
 
     def settings(self, version):
         """README.md の「設定」。値が使われることを、使わなければ起きない結果で確かめる"""
@@ -360,19 +360,19 @@ class Tester:
             for name, value in test_cpm.other_sdcc(os.path.join(self.work, "other sdcc")).items():
                 output = self.run(compile_args + ["--clean"], "settings-" + name, env=dict(self.env, **{name: value}))
                 if "othersdcc" in re.sub(r"\s", "", output):     # PowerShell は途中で改行する
-                    raise Failure("環境変数 %s の SDCC が使われました\n%s" % (name, output[-3000:]))
+                    raise Failure("the SDCC of the environment variable %s was used\n%s" % (name, output[-3000:]))
             # 環境変数：ROM は指定したフォルダに取得する。Python がなければ、デバッグ用の ELF を作らず警告を出す
             env = dict(self.env, Z80CORE_ROM_DIR=os.path.join(self.work, "rom env"), Z80CORE_PYTHON=missing)
             output = self.run(compile_args, "settings-env", env=env)
-            if not rom("rom env") or os.path.exists(elf) or not re.search(r"警告|-Warning-|warning", output, re.I):
-                raise Failure("環境変数 Z80CORE_ROM_DIR か Z80CORE_PYTHON が効いていません\n" + output[-3000:])
+            if not rom("rom env") or os.path.exists(elf) or not re.search("warning", output, re.I):
+                raise Failure("the environment variable Z80CORE_ROM_DIR or Z80CORE_PYTHON has no effect\n" + output[-3000:])
             # platform.local.txt は、環境変数より優先する
             write({"tools.mame.rom_dir": os.path.join(self.work, "rom local"),
                    "tools.mame.python": self.deps_bin("python3"),
                    "compiler.path": os.path.dirname(self.deps_bin("sdcc")) + "/"})
             output = self.run(compile_args, "settings-local", env=env)
             if not rom("rom local") or not os.path.exists(elf):
-                raise Failure("platform.local.txt の tools.mame.rom_dir か tools.mame.python が効いていません\n" + output[-3000:])
+                raise Failure("tools.mame.rom_dir or tools.mame.python in platform.local.txt has no effect\n" + output[-3000:])
             # MAME：環境変数だけのときと、両方のときに、指定した MAME が動く
             first, second = self.wrapped_mame("env"), self.wrapped_mame("local")
             started = [os.path.join(e["Z80TEST_DIR"], "mame-args.txt") for e in (first, second)]
@@ -380,29 +380,29 @@ class Tester:
             os.remove(local)
             self.upload(sketch, build, expected, "settings-env", env=first)
             if [os.path.exists(f) for f in started] != [True, False]:
-                raise Failure("環境変数 Z80CORE_MAME が効いていません")
+                raise Failure("the environment variable Z80CORE_MAME has no effect")
             os.remove(started[0])
             write({"tools.mame.mame": second["Z80CORE_MAME"], "debug.cortex-debug.custom.gdbPath": missing})
             self.upload(sketch, build, expected, "settings-local", env=dict(second, Z80CORE_MAME=missing))
             if not os.path.exists(started[1]):
-                raise Failure("platform.local.txt の tools.mame.mame が効いていません")
+                raise Failure("tools.mame.mame in platform.local.txt has no effect")
             gdb = debugcheck.gdb_path_of(debugcheck.debug_info(self.cli, FQBN, build, sketch, self.env))
             if os.path.normpath(gdb) != os.path.normpath(missing):
-                raise Failure("platform.local.txt の debug.cortex-debug.custom.gdbPath が効いていません：%s" % gdb)
+                raise Failure("debug.cortex-debug.custom.gdbPath in platform.local.txt has no effect: %s" % gdb)
             # SDCC：ないフォルダを指定すると、そのフォルダから探して失敗する
             write({"compiler.path": missing + "/"})
             output = self.run(compile_args, "settings-no-sdcc", fail=True)
             if "missing/sdcc" not in re.sub(r"\s", "", output).replace("\\", "/"):   # PowerShell は途中で改行する
-                raise Failure("platform.local.txt の compiler.path が効いていません\n" + output[-3000:])
+                raise Failure("compiler.path in platform.local.txt has no effect\n" + output[-3000:])
             os.remove(local)
             # スケッチブックに手動でコピーした Core があれば、そちらを使う
             if not os.path.samefile(self.used_core(sketch, "settings-installed"), self.core_dir(version)):
-                raise Failure("インストールした Core が使われません")
+                raise Failure("the installed Core is not used")
             copied = os.path.join(self.env["ARDUINO_DIRECTORIES_USER"], "hardware")
             shutil.copytree(self.core_dir(version), os.path.join(copied, "Z80Core", "z80"), symlinks=True)
             try:
                 if not os.path.samefile(self.used_core(sketch, "settings-copied"), os.path.join(copied, "Z80Core", "z80")):
-                    raise Failure("スケッチブックに手動でコピーした Core が使われません")
+                    raise Failure("the Core copied to the sketchbook by hand is not used")
             finally:
                 shutil.rmtree(copied)
         finally:
@@ -447,21 +447,21 @@ class Tester:
         self.compile(multi, phase)      # .c と .S。.S は、一緒にインストールされる sdcpp を使う
         debug_build, _ = self.compile(debug, phase)
         loop_build, _ = self.compile(loop, phase)
-        self.attempt(self.debug, "ステップ・変数・続行・再起動・停止", debug, debug_build,
+        self.attempt(self.debug, "step, variables, continue, restart, stop", debug, debug_build,
                      test_cpm.scenario_operations, phase)
-        self.attempt(self.debug, "一時停止・実行中のブレークポイント", loop, loop_build,
+        self.attempt(self.debug, "pause, breakpoints while running", loop, loop_build,
                      test_cpm.scenario_running, phase)
-        self.attempt(self.debug, "「デバッグの開始」の連打・デバッグ中の開始", debug, debug_build,
+        self.attempt(self.debug, "repeated Start Debugging, start while debugging", debug, debug_build,
                      test_cpm.scenario_again, phase)
 
         after = self.tree(version)
         if after != before:
-            raise Failure("Core のフォルダの中身が変わりました：%s"
+            raise Failure("the contents of the Core folder changed: %s"
                           % sorted(set(after) ^ set(before))[:20])
         if os.listdir(self.cwd):
-            raise Failure("カレントフォルダにファイルができました：%s" % os.listdir(self.cwd))
+            raise Failure("files were created in the current folder: %s" % os.listdir(self.cwd))
         if self.errors:
-            raise Failure("%d 件の失敗があります（上の ERROR）" % self.errors)
+            raise Failure("%d errors (see ERROR above)" % self.errors)
         return fetched
 
 
@@ -503,15 +503,15 @@ def main():
             output = t.run(["core", "install", "--run-post-install", "%s@%s" % (CORE, OLD_VERSION)],
                            "install", timeout=1800)
             if "WARNING" in output:
-                raise Failure("post_install が失敗しました\n" + output[-3000:])
+                raise Failure("post_install failed\n" + output[-3000:])
             if not t.has_tools():
-                raise Failure("インストールのときに、ツールがダウンロードされませんでした")
+                raise Failure("the tools were not downloaded at the installation")
             t.remove_tools()
             t.check(OLD_VERSION, "install")
             t.settings(OLD_VERSION)
         else:
             if online():
-                raise Failure("インターネットにつながらない状態で実行してください")
+                raise Failure("run this without an Internet connection")
             with open(os.path.join(work, "www", INDEX), encoding="utf-8") as f:
                 version = json.load(f)["packages"][0]["platforms"][-1]["version"]
             serve(os.path.join(work, "www"))
@@ -519,9 +519,9 @@ def main():
             os.mkdir(t.cwd)
             t.run(["core", "upgrade", CORE], "upgrade")
             if os.path.exists(t.core_dir(OLD_VERSION)):
-                raise Failure("古い版の Core が残っています（更新されていません）")
+                raise Failure("the old version of the Core is left (not upgraded)")
             if t.check(version, "upgrade"):
-                raise Failure("Core の更新の後に ROM を取得し直しました")
+                raise Failure("the ROM was downloaded again after the Core was upgraded")
     except (Failure, debugcheck.DebugError) as e:
         print("FAIL: %s: %s" % (args.phase, e), flush=True)
         return 1

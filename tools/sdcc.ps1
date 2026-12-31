@@ -70,6 +70,19 @@ function Fail([string]$msg) {
     exit 1
 }
 
+# Windows without Python has a python.exe that only shows how to install it from Microsoft Store and fails
+function Test-Python {
+    $found = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) { return $false }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $found.Path, '--version'
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    try { $p = [System.Diagnostics.Process]::Start($psi) } catch { return $false }
+    $p.WaitForExit()
+    return $p.ExitCode -eq 0
+}
+
 # Arguments after this script's path in the command line.
 $all = [Environment]::GetCommandLineArgs()
 $self = [IO.Path]::GetFileName($PSCommandPath)
@@ -549,7 +562,7 @@ switch ($cmd) {
             $python = @($env:Z80CORE_PYTHON)
         } elseif ($defaultPython) {
             $python = @($defaultPython)
-        } elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        } elseif (Test-Python) {
             $python = @('python')
         } elseif (Get-Command py -ErrorAction SilentlyContinue) {
             $python = @('py', '-3')

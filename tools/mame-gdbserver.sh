@@ -34,7 +34,7 @@ for a in "$@"; do
 	prev=$a
 done
 if [ -z "$port" ] || [ -z "$com" ]; then
-	echo "mame-gdbserver.sh: ポートか .COM ファイルが引数にありません" >&2
+	echo "mame-gdbserver: the port or the .COM file is not in the arguments" >&2
 	exit 1
 fi
 
@@ -50,5 +50,10 @@ for o in $opts; do
 done
 IFS=$old_ifs
 
-exec "${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}" "$tools/mame-gdbserver.py" \
+python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
+command -v "$python" >/dev/null 2>&1 || {
+	echo "mame-gdbserver: Python 3 not found: $python (install Python 3 and add it to PATH, or set tools.mame.python in platform.local.txt or the environment variable Z80CORE_PYTHON)" >&2
+	exit 1
+}
+exec "$python" "$tools/mame-gdbserver.py" \
 	"--parent=$PPID" "$port" "$com" sh "$tools/run-cpm.sh" "$@" "$com"

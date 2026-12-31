@@ -49,8 +49,8 @@ def check_messages(name, lines):
     """name の出力に、警告やエラーがないこと"""
     for l in lines:
         # テストで音を使わない MAME が、音の装置のない Linux で出すものは除く
-        if re.search("warning|警告|error|エラー|exception|例外|traceback", l, re.I) and not l.startswith("ALSA lib "):
-            raise DebugError("%sが警告かエラーを表示しました：%s" % (name, l))
+        if re.search("warning|error|exception|traceback", l, re.I) and not l.startswith("ALSA lib "):
+            raise DebugError("%s showed a warning or an error: %s" % (name, l))
 
 
 # ---------------------------------------------------------------------------
@@ -589,7 +589,7 @@ def _gdb_output(cmd, commands=""):
     r = subprocess.run(cmd, input=commands.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output = r.stdout.decode("utf-8", "replace")
     if r.returncode != 0:
-        raise DebugError("GDB が失敗しました（%d）：%s" % (r.returncode, output[-2000:]))
+        raise DebugError("GDB failed (%d): %s" % (r.returncode, output[-2000:]))
     return output
 
 
@@ -671,17 +671,17 @@ def check_lines(gdb, build):
 
     sketch = os.path.basename(elf)[:-4]
     if sketch not in [f for _, f, _, _ in valid]:
-        problems.append("%s の行の記録がない" % sketch)
+        problems.append("%s has no line records" % sketch)
 
     # 行表の構造
     for i, (f1, l1, s1, e1) in enumerate(table):
         for f2, l2, s2, e2 in table[i + 1:]:
             if f1 != f2 and s1 < e2 and s2 < e1:
-                problems.append("行の範囲が重なっている：%s:%d（0x%x〜0x%x）と %s:%d（0x%x〜0x%x）"
+                problems.append("line ranges overlap: %s:%d (0x%x-0x%x) and %s:%d (0x%x-0x%x)"
                                 % (f1, l1, s1, e1, f2, l2, s2, e2))
     for fname, line, start, end in table:
         if _function_at(start, ranges) is None:
-            problems.append("関数の外に行がある：%s:%d（0x%x）" % (fname, line, start))
+            problems.append("line outside of a function: %s:%d (0x%x)" % (fname, line, start))
     for name, (start, last) in sorted(ranges.items(), key=lambda x: x[1][0]):
         if name not in func_file:
             continue
@@ -689,7 +689,7 @@ def check_lines(gdb, build):
         missing = [a for a in range(start, last + 1)
                    if not any(s <= a < e for _, _, s, e in table)]
         if missing:
-            problems.append("関数 %s（%s）の 0x%x から %d バイトに行がない"
+            problems.append("function %s (%s): no line at 0x%x for %d bytes"
                             % (name, fname, missing[0], len(missing)))
 
     # アドレス → 行、行 → アドレス
@@ -726,7 +726,7 @@ def check_lines(gdb, build):
                 if _function_at(addr, ranges) == name:
                     number = places.number(f, line)
                     if number is None:
-                        problems.append("0x%x：%s:%d は、関数 %s の行ではない" % (addr, f, line, name))
+                        problems.append("0x%x: %s:%d is not a line of the function %s" % (addr, f, line, name))
                         continue
                     shown.append((number, addr))
                     if (f, line, addr) not in passing:
@@ -735,11 +735,11 @@ def check_lines(gdb, build):
             for offset, line in sorted(through.items()):
                 if start + offset in stops.get(line, ()) and line not in initials and not (
                         partial.get((start + offset, line % places.STEP)) == _condition(ops[offset])):
-                    problems.append("0x%x：%s で止まる。ここは、この行の文の始まりではない" % (start + offset, places.text(line)))
+                    problems.append("0x%x: stops at %s, which is not the start of a statement of this line" % (start + offset, places.text(line)))
             # 複数の行に書いた文は、どの行にも、最初の行と同じ位置に、ブレークポイントを置けること
             for line in sorted(first):
                 if stops.pop(line, None) != stops.get(first[line]):
-                    problems.append("%s:%d（%s）のブレークポイントの位置が、文の最初の行（%d 行）と違う"
+                    problems.append("%s:%d (%s): the breakpoint is not at the first line of the statement (line %d)"
                                     % (fname, line, name, first[line]))
             rows = set(stops)
             # 上の、最後の break の goto は、} の行でなく、break の行に置けること
@@ -748,27 +748,27 @@ def check_lines(gdb, build):
                 if before in others:
                     lines = lines - {line} | {before}
             for line in sorted(lines - rows):
-                problems.append("%s（%s）にブレークポイントを置けない" % (places.text(line), name))
+                problems.append("%s (%s): cannot set a breakpoint" % (places.text(line), name))
             for line in sorted(rows & removed):
-                problems.append("%s（%s）は命令がないのに、ほかの文の所で止まる" % (places.text(line), name))
+                problems.append("%s (%s): has no instructions, but stops at another statement" % (places.text(line), name))
             # 続きを実行しない for と do の、continue のラベルだけが残っている行は、途中で一時停止したときにも表示しない
             ends_loop = re.compile("_(?:for|do)continue_|preHeaderLbl")
             only = {code.line for code in raws[func].values()} - switch_ends - {
                 code.line for code in raws[func].values() if not ends_loop.match(code.label or "")}
             for line, addr in shown:
                 if line in only:
-                    problems.append("0x%x：%s は、実行しない文の行" % (addr, places.text(line)))
+                    problems.append("0x%x: %s is a line of a statement that does not run" % (addr, places.text(line)))
             for line in sorted(rows - known.union(*(initials.get(n, ()) for n in known)) - others):
-                problems.append("%s は、関数 %s の行ではない" % (places.text(line), name))
+                problems.append("%s is not a line of the function %s" % (places.text(line), name))
     for name in sorted(set(func_file) - checked):
-        problems.append("関数 %s の中間コードがない" % name)
+        problems.append("no intermediate code of the function %s" % name)
     answers = _gdb_batch(gdb, elf, commands)
     for i, (places, addr, wants) in enumerate(expects):
         answer = answers.get(i, "")
         m = re.search(r'Line (\d+) of "([^"]+)"', answer)
         if not m or places.number(os.path.basename(m.group(2)), int(m.group(1))) not in wants:
-            problems.append("0x%x：%s と表示されるべきが、GDB は「%s」"
-                            % (addr, "・".join(places.text(n) for n in sorted(wants)), answer))
+            problems.append("0x%x: should be shown as %s, but GDB shows \"%s\""
+                            % (addr, " / ".join(places.text(n) for n in sorted(wants)), answer))
     return problems
 
 
@@ -784,7 +784,7 @@ def debug_info(arduino_cli, fqbn, build, sketch, env):
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                        encoding="utf-8")
     if r.returncode != 0:
-        raise DebugError("arduino-cli debug --info が失敗しました（%d）：%s%s"
+        raise DebugError("arduino-cli debug --info failed (%d): %s%s"
                          % (r.returncode, r.stdout, r.stderr))
     info = json.loads(r.stdout)
     conf = dict(info.get("custom_configs", {}).get("cortex-debug", {}))
@@ -843,7 +843,7 @@ def _free_ports(n):
                 t.close()
         if ok:
             return base
-    raise RuntimeError("空きポートがありません")
+    raise RuntimeError("no free ports")
 
 
 class _Reader:
@@ -900,7 +900,7 @@ if os.name == "nt":
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
         kernel32.CloseHandle(snapshot)
         if os.getpid() not in found:
-            raise DebugError("プロセスの一覧を調べられません")
+            raise DebugError("cannot get the list of processes")
         return found
 
     def _is_child(pid, parent):
@@ -936,7 +936,7 @@ else:
                 found[int(pid)] = (int(ppid), " rc2014pro -rompath " in args
                                    and os.path.basename(args.split()[0]) not in ("sh", "bash", "dash"))
         if os.getpid() not in found:
-            raise DebugError("プロセスの一覧を調べられません")
+            raise DebugError("cannot get the list of processes")
         return found
 
 
@@ -1031,10 +1031,10 @@ class DebugSession:
         started = re.compile(conf.get("overrideGDBServerStartedRegex")
                              or r"Info\s:[^\n]*Listening on port \d+ for gdb connection", re.I)
         if self.srv_out.wait(lambda l: started.search(l), SERVER_TIMEOUT) is None:
-            return ("サーバーの起動の印が %d 秒以内に出ません（cortex-debug はここで打ち切る）"
+            return ("the server did not report its start within %d seconds (cortex-debug gives up here)"
                     % SERVER_TIMEOUT)
         if not _listening_on_ipv6(port):
-            return "ポート %d を、IPv6（::1）で待っていません（localhost への接続が、Windows で 2 秒遅れる）" % port
+            return "not listening on port %d of IPv6 (::1) (connecting to localhost takes 2 more seconds on Windows)" % port
         # -nh は、テストだけの指定（利用者の .gdbinit を読まない）
         gdb_cmd = ([gdb_path_of(conf), "-nh", "-q", "--interpreter=mi2"]
                    + list(conf.get("debuggerArgs") or []) + [conf["executable"]])
@@ -1051,7 +1051,7 @@ class DebugSession:
         r = self.mi("target-select extended-remote localhost:%d" % port, 120)
         # .gdb の接続後のフック（CP/M の起動待ち）が continue するので、^running も接続できた印
         if r is None or not re.match(str(self.token) + r"\^(connected|running)", r):
-            return "GDB が接続できません（%s）" % r
+            return "GDB cannot connect (%s)" % r
         for c in conf.get("overrideLaunchCommands") or []:
             self.do(self._command(c))
         for path, line in breakpoints:
@@ -1082,7 +1082,7 @@ class DebugSession:
         """GDB が受け付けることを確かめて送る"""
         line = self.mi(cmd, timeout)
         if line is None or not re.match(r"\d+\^(done|running|connected)", line):
-            raise DebugError("GDB がコマンドを受け付けません：%s：%s" % (cmd, line))
+            raise DebugError("GDB rejected the command: %s: %s" % (cmd, line))
         return line
 
     def _flush(self):
@@ -1092,8 +1092,8 @@ class DebugSession:
             self._log("< " + l)
         for l in lines:           # IDE の「デバッグ コンソール」に、赤い字で表示される。起動の途中の警告は、MI の形ではない
             if (l.startswith('&"') or not re.match(r'\d*[\^*+=~@&]|\(gdb\)', l)) \
-                    and re.search("warning|警告|exception|例外", l, re.I):
-                raise DebugError("GDB が警告を表示しました：%s" % l)
+                    and re.search("warning|exception", l, re.I):
+                raise DebugError("GDB showed a warning: %s" % l)
 
     def wait_stop(self, timeout):
         """次の停止を待つ。CP/M の起動待ち（D000h の一時ブレークポイント）での停止は、
@@ -1110,7 +1110,7 @@ class DebugSession:
             full = re.search(r'fullname="([^"]*)"', line)
             if full and not os.path.exists(_mi_path(full.group(1))):
                 # cortex-debug は、このときソースを表示しない
-                self._log("ソースがありません：%r" % _mi_path(full.group(1)))
+                self._log("no source file: %r" % _mi_path(full.group(1)))
                 fname = None
             lno = re.search(r'line="(\d+)"', line)
             addr = re.search(r'addr="(0x[0-9a-fA-F]+)"', line)
@@ -1258,7 +1258,7 @@ class DebugSession:
             self._flush()
         self.pids = _descendants(self.server.pid)
         if not any(self.pids.values()):
-            return "停止する前に、MAME が動いていません"
+            return "MAME is not running before the stop"
         self.mi("break-delete")
         self.mi("target-disconnect")
         try:
@@ -1268,11 +1268,11 @@ class DebugSession:
             pass
         left = self._wait_end(self.pids)
         if left:
-            return "停止しても、MAME か、起動したスクリプトが終わりません（PID：%s）" % left
+            return "MAME or its script is still running after the stop (PID: %s)" % left
         try:
             self.server.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            return "停止しても、サーバーのスクリプトが終わりません"
+            return "the server script is still running after the stop"
         return None
 
     @staticmethod
@@ -1289,7 +1289,7 @@ class DebugSession:
         """MAME だけを終わらせる（ウィンドウを閉じる代わり）"""
         mames = [p for p, mame in _descendants(self.server.pid).items() if mame]
         if not mames:
-            raise DebugError("MAME が動いていません")
+            raise DebugError("MAME is not running")
         for p in mames:
             os.kill(p, 9)
 
@@ -1297,11 +1297,11 @@ class DebugSession:
         """サーバーを起動した launcher だけを、急に終わらせ、残りも終わることを確かめる"""
         self.pids = _descendants(self.server.pid)
         if not any(self.pids.values()):
-            return "IDE が終わる前に、MAME が動いていません"
+            return "MAME is not running before the IDE exits"
         self.server.kill()
         self.server.wait()
         left = self._wait_end(self.pids)
-        return "IDE が終わっても、MAME か、起動したスクリプトが終わりません（PID：%s）" % left if left else None
+        return "MAME or its script is still running after the IDE exits (PID: %s)" % left if left else None
 
     def close(self):
         if self.gdb and self.gdb.poll() is None:
@@ -1315,5 +1315,5 @@ class DebugSession:
                 self._log("server: " + l)
             self.logf.close()
             if sys.exc_info()[0] is None:        # ほかの失敗があれば、そちらを知らせる
-                check_messages("MAME か、起動するスクリプト", lines)
+                check_messages("MAME or its script", lines)
         self.logf.close()

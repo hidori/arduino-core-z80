@@ -51,7 +51,7 @@ die() {
 	exit 1
 }
 
-[ $# -ge 1 ] || die "サブコマンドがありません"
+[ $# -ge 1 ] || die "missing command"
 cmd=$1
 shift
 
@@ -74,8 +74,8 @@ if [ "$fetch" != "${bin}fetch-tools.sh" ] && [ -f "$fetch" ]; then
 	# compiler.path や PATH の SDCC では、その SDCC のための設定かもしれないので、変えない
 	unset SDCC_HOME SDCC_INCLUDE SDCC_LIB
 	if [ ! -f "${bin}sdcc" ]; then
-		echo "Core が使うツールをダウンロードします（初回だけ）" >&2
-		sh "$fetch" >&2 || die "ツールをダウンロードできませんでした（内容は上のメッセージを参照）"
+		echo "Downloading the tools used by the Core (only the first time)" >&2
+		sh "$fetch" >&2 || die "cannot download the tools (see the message above)"
 	fi
 fi
 
@@ -134,7 +134,7 @@ assembly() {
 		esac
 		prev=
 	done
-	[ -n "$src" ] && [ -n "$out" ] || die "$mode の引数が不正です"
+	[ -n "$src" ] && [ -n "$out" ] || die "invalid arguments for $mode"
 	tmpdir=$(mktemp -d)
 	trap 'rm -rf "$tmpdir"' EXIT
 	code="$tmpdir/$(basename "$src")"
@@ -299,7 +299,7 @@ cc | pp)
 		esac
 		set -- "$@" "$a"
 	done
-	[ -n "$out" ] || die "-o がありません"
+	[ -n "$out" ] || die "missing -o"
 	if [ "$cmd" = cc ]; then
 		# --dump-ast の構文木は標準出力に出る。ほかの中間ファイル（.dump*）と同じ所に置く
 		"${bin}sdcc" -c "$@" -o "$out" >"${out%.*}.dumpast"
@@ -333,7 +333,7 @@ link)
 		[ "$prev" != "-o" ] || outdir=$(dirname "$a")
 		prev=$a
 	done
-	[ -n "$outdir" ] || die "-o がありません"
+	[ -n "$outdir" ] || die "missing -o"
 	libs=
 	n=$#
 	i=0
@@ -385,16 +385,16 @@ link)
 			break
 		fi
 	done)
-	[ -n "$lib" ] || die "SDCC の標準ライブラリ（z80.lib）がありません"
+	[ -n "$lib" ] || die "the standard library of SDCC (z80.lib) is missing"
 	"${bin}sdcc" "$@" --nostdlib -L "$lib" -l z80
 	;;
 com)
-	[ $# -eq 2 ] || die "com の引数が不正です"
+	[ $# -eq 2 ] || die "invalid arguments for com"
 	# 0100h 以降を切り出す（CP/M の .COM は TPA の先頭 0100h にロードされる）。
 	"${bin}makebin" -s 65536 -p -o 0x100 "$1" "$2"
 	;;
 hex)
-	[ $# -eq 2 ] || die "hex の引数が不正です"
+	[ $# -eq 2 ] || die "invalid arguments for hex"
 	cp "$1" "$2"
 	;;
 size)
@@ -408,7 +408,7 @@ size)
 		esac
 		shift
 	done
-	[ $# -eq 2 ] || die "size の引数が不正です"
+	[ $# -eq 2 ] || die "invalid arguments for size"
 	text=$(wc -c <"$1" | tr -d ' ')
 	data=$(($(memory_size "$2") - text))
 	[ $data -ge 0 ] || data=0
@@ -456,39 +456,39 @@ elf)
 		esac
 		shift
 	done
-	[ $# -ge 2 ] || die "elf の引数が不正です"
+	[ $# -ge 2 ] || die "invalid arguments for elf"
 	rm -f "$2" "${2%.elf}.gdb"
 	tools=$(cd "$(dirname "$0")" && pwd)
 	if [ ! -f "${gdb_dir:-$tools/deps/bin}/z80-unknown-elf-gdb" ]; then
-		echo "デバッグ用の GDB を取得します"
+		echo "Downloading the GDB for debugging"
 		sh "$tools/fetch-tools.sh" gdb ||
-			echo "sdcc.sh: 警告: GDB の取得に失敗しました（別の GDB を指定していなければ、「デバッグの開始」は失敗します）" >&2
+			echo "sdcc.sh: warning: failed to download the GDB (Start Debugging fails unless you specify another GDB)" >&2
 	fi
 	rom_dir=${opt_rom_dir:-$(sh "$tools/fetch-rc2014.sh" --print-dir)}
 	if { [ ! -f "$rom_dir/rc2014pro/24886009.bin" ] && [ ! -f "$rom_dir/rc2014pro.zip" ]; } ||
 		[ ! -f "$rom_dir/rc2014pro/cpm22-systrack.bin" ]; then
-		echo "RC2014 の ROM と CP/M のシステムトラックを取得します: $rom_dir"
+		echo "Downloading the RC2014 ROM and the CP/M system track: $rom_dir"
 		sh "$tools/fetch-rc2014.sh" "$rom_dir" ||
-			echo "sdcc.sh: 警告: ROM の取得に失敗しました: ${rom_dir}（書き込みのときに、もう一度取得します）" >&2
+			echo "sdcc.sh: warning: failed to download the ROM: $rom_dir (upload downloads it again)" >&2
 	fi
 	python=${opt_python:-${Z80CORE_PYTHON:-${default_python:-python3}}}
 	if ! python=$(command -v "$python"); then
-		echo "sdcc.sh: 警告: Python 3 がないため、デバッグ用の ELF を作りません" >&2
+		echo "sdcc.sh: warning: Python 3 not found; the ELF file for debugging is not created" >&2
 		exit 0
 	fi
 	# 64 KB を超えるアドレスは、ELF にできない。この後のサイズの検査（size）で、ビルドは失敗する
 	[ "$(memory_size "${1%.ihx}.noi")" -le 65280 ] || exit 0
 	"$python" "$(dirname "$0")/cdb2elf.py" --python "$python" "$@" ||
-		echo "sdcc.sh: 警告: デバッグ用の ELF を作れませんでした" >&2
+		echo "sdcc.sh: warning: failed to create the ELF file for debugging" >&2
 	;;
 export)
 	# エクスポートの前に、.elf を作れなかったビルドなら、エクスポート先に残っている、前の .elf と .gdb を消す
 	# （Arduino CLI は、できたファイルを上書きするだけ）。FQBN の 4 つめ（メニューの選択）は、フォルダの名前に入らない
-	[ $# -eq 3 ] || die "export の引数が不正です"
+	[ $# -eq 3 ] || die "invalid arguments for export"
 	old="$2/$(printf '%s' "$3" | cut -d : -f 1-3 | tr : .)/$(basename "$1")"
 	[ -s "$1" ] || rm -f "$old" "${old%.elf}.gdb"
 	;;
 *)
-	die "不明なサブコマンド: $cmd"
+	die "unknown command: $cmd"
 	;;
 esac

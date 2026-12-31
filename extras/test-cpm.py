@@ -4,44 +4,44 @@
 リポジトリの Core を使い、利用者と同じく Arduino CLI でビルドして、MAME の RC2014 Pro
 （RC2014 公式の CP/M 2.2）で実行し、GDB でデバッグする。確かめることは次のとおり：
 
-  ビルド/<名前>        tests/cpm/ のスケッチと、Core 同梱ライブラリのサンプル（libraries/*/examples/）を
+  build/<名前>         tests/cpm/ のスケッチと、Core 同梱ライブラリのサンプル（libraries/*/examples/）を
                        ビルドできること。警告が 1 つでも出たら失敗にする。bdos.h の使わない関数が入らないこと
-  標準ライブラリ       SDCC の標準ライブラリを、1 つの場所からだけリンクすること
-  エクスポート         「コンパイル済みバイナリをエクスポート」で、README.md にあるファイルができ、内容が合っていること
-  古いデバッグ情報     デバッグ用の .elf を作れなかったビルドで、前のビルドの .elf と .gdb が、ビルドフォルダにも、
+  standard-library     SDCC の標準ライブラリを、1 つの場所からだけリンクすること
+  export               「コンパイル済みバイナリをエクスポート」で、README.md にあるファイルができ、内容が合っていること
+  old-debug-files      デバッグ用の .elf を作れなかったビルドで、前のビルドの .elf と .gdb が、ビルドフォルダにも、
                        エクスポート先にも残らないこと
-  スケッチ例           サンプルが、このボードのスケッチ例として出ること
-  ROMフォルダ          ROM を置く場所が README.md のとおりであること
-  ビルドの失敗/<名前>  tests/compile-error/ のスケッチのビルドが、原因を示して失敗すること
-  ビルドの設定/<対象>  公式の Core と同じ設定が使えること（警告、オプションを足す設定、ライブラリ）。
-                       「変数の大きさ」は、メモリーに入らない変数を、1 バイト多いところから失敗にすること。
-                       「再ビルド」は、変わっていないファイルをコンパイルし直さないこと。「2進数の定数」は、
+  library-examples     サンプルが、このボードのスケッチ例として出ること
+  rom-folder           ROM を置く場所が README.md のとおりであること
+  build-error/<名前>   tests/compile-error/ のスケッチのビルドが、原因を示して失敗すること
+  build-options/<対象> 公式の Core と同じ設定が使えること（警告、オプションを足す設定、ライブラリ）。
+                       variable-size は、メモリーに入らない変数を、1 バイト多いところから失敗にすること。
+                       rebuild は、変わっていないファイルをコンパイルし直さないこと。binary-constants は、
                        binary.h の値が名前のとおりであること
-  実行/<名前>          .COM を CP/M で実行し、コンソールの出力が expected.txt と完全に同じであること
-  書き込み/<名前>      「書き込み」（arduino-cli upload）で MAME が起動し、プログラムの出力が端末の画面に出て、
+  run/<名前>           .COM を CP/M で実行し、コンソールの出力が expected.txt と完全に同じであること
+  upload/<名前>        「書き込み」（arduino-cli upload）で MAME が起動し、プログラムの出力が端末の画面に出て、
                        CP/M に戻ること（extras/screencheck.py）
-  設定/<対象>          README.md の「設定」（platform.local.txt、boards.local.txt、環境変数、.env）と、run-cpm.sh の
-                       オプションが使われること。「メニュー」は、「ツール → MAME debugger」の選択で、「デバッグの開始」の
-                       設定が変わらないこと。「利用者の設定」は、利用者の設定があっても、このテストの結果が変わらず、
-                       設定のファイルも変えないこと。「配置」は、make deploy が、日本語のフォルダにも Core を
+  settings/<対象>      README.md の「設定」（platform.local.txt、boards.local.txt、環境変数、.env）と、run-cpm.sh の
+                       オプションが使われること。menu は、「ツール → MAME debugger」の選択で、「デバッグの開始」の
+                       設定が変わらないこと。user-settings は、利用者の設定があっても、このテストの結果が変わらず、
+                       設定のファイルも変えないこと。deploy は、make deploy が、日本語のフォルダにも Core を
                        入れられ、途中や失敗したときに、前の Core がなくならないこと（Windows のコマンドは代わりの
                        スクリプトを使う）
-  行の対応/<名前>      GDB が表示する行が、SDCC の行の記録と同じであること（extras/debugcheck.py）
-  取得の失敗/<対象>    ツールや ROM を取得できないときや、中身が違うときに、理由を示して失敗し、壊れたファイルを
+  lines/<名前>         GDB が表示する行が、SDCC の行の記録と同じであること（extras/debugcheck.py）
+  fetch-error/<対象>   ツールや ROM を取得できないときや、中身が違うときに、理由を示して失敗し、壊れたファイルを
                        残さないこと（extras/fetchcheck.py）
-  デバッグ/<操作>      IDE の「デバッグの開始」と同じ引数と手順で MAME と GDB を起動し、デバッグ画面の
-                       操作ができること（extras/debugcheck.py）。「コマンドライン」は README.md の手順
+  debug/<操作>         IDE の「デバッグの開始」と同じ引数と手順で MAME と GDB を起動し、デバッグ画面の
+                       操作ができること（extras/debugcheck.py）。command-line は README.md の手順
 
 Linux では、全部の項目を確かめる。Windows と macOS では、OS によって違う処理（.sh と .ps1・.bat のスクリプト、パス、
 引用符、文字コード、プロセス、ソケット）を使う項目だけを確かめる。ほかの項目は、Z80 のプログラムの中身、.elf の中身、
 GDB とのやり取りで、OS によって変わらない。Windows の SDCC は、同じプログラムから違う命令を作ることがあるので、
-Windows では、いちばん行の多いスケッチの「行の対応/Step」と「デバッグ/1行ずつ」も確かめる。
+Windows では、いちばん行の多いスケッチの lines/Step と debug/step-by-step も確かめる。
 
 確かめられなかった項目は、飛ばさずに失敗にする（MAME・ROM・GDB がないときや、起動できないときも）。
 ROM と GDB は、利用者と同じく、最初のビルドが取得する。
 
 スケッチは、Boards Manager で Core と一緒にインストールされる版の SDCC でビルドする（build/test-cpm/sdcc/ に取得する）。
-どの OS でも実行する 2 個（EVERY_OS）と、「ビルド」と「標準ライブラリ」のほかの項目が行うビルド（エクスポート、設定、
+どの OS でも実行する 2 個（EVERY_OS）と、build と standard-library のほかの項目が行うビルド（エクスポート、設定、
 失敗など）では、README.md の手順のとおり、PATH の SDCC を使う。
 
 実行中、画面と音は使わない（MAME のウィンドウを開かない）。作るファイルは build/test-cpm/ に置き、
@@ -59,17 +59,17 @@ tests/cpm/<名前>/ の内容：
   input.txt         （任意）コンソールへの入力。プログラムが READY の行を出力したら、
                     その内容を 1 文字ずつ送る（改行 LF は CR に変換する）
   command.txt       （任意）A>TEST の後に付ける引数
-  gdb.txt           （任意）GDB のコマンド。「デバッグ/<名前>」として、MAME を gdbstub 付きで起動し、GDB を
+  gdb.txt           （任意）GDB のコマンド。debug/<名前> として、MAME を gdbstub 付きで起動し、GDB を
                     つないで実行する。プログラムのコンソールの出力も expected.txt と比べる
   gdb-expected.txt  GDB の出力に、この順に含まれるべき行の正規表現（1 行に 1 つ）
   steps.txt         （Step だけ）ステップインを繰り返したときに止まる行と、変数の値。作り方はファイルの先頭にある
 サンプルの expected.txt は tests/examples/<ライブラリ>/<サンプル>/ に置く。
 tests/compile-error/<名前>/expected.txt は、ビルドの出力に含まれるべき文字列（1 行に 1 つ）。
-tests/build-options/ は、「ビルドの設定」で使うスケッチとライブラリ。
+tests/build-options/ は、build-options で使うスケッチとライブラリ。
 
 使い方：
   extras/test-cpm.py [<項目>...]
-      <項目> は「実行/HelloWorld」のような項目の名前か、その / より後（HelloWorld など）。
+      <項目> はrun/HelloWorld のような項目の名前か、その / より後（HelloWorld など）。
       指定しなければ、すべてを確かめる。
 
 環境変数：
@@ -173,8 +173,8 @@ def find_mame():
         if path:
             return path
         if name == os.environ.get("Z80CORE_MAME"):
-            raise Failure("Z80CORE_MAME の MAME がありません：%s" % name)
-    raise Failure("MAME がありません（PATH に追加するか、Z80CORE_MAME で指定する）")
+            raise Failure("the MAME of Z80CORE_MAME does not exist: %s" % name)
+    raise Failure("MAME not found (add it to PATH, or set Z80CORE_MAME)")
 
 
 def print_rom_dir(env):
@@ -197,7 +197,7 @@ def find_rom_dir():
     for f in ("24886009.bin", "cpm22-systrack.bin"):
         path = os.path.join(rom_dir, MACHINE, f)
         if not os.path.exists(path):
-            raise Failure("ROM のファイルがありません（ビルドで取得できなかった）：%s" % path)
+            raise Failure("the ROM file does not exist (the build could not download it): %s" % path)
     return rom_dir
 
 
@@ -207,9 +207,9 @@ def check_gdb(gdb):
         r = subprocess.run([gdb, "-nh", "-batch", "-ex", "set architecture z80"],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise Failure("GDB を起動できません：%s：%s" % (gdb, e))
+        raise Failure("cannot start GDB: %s: %s" % (gdb, e))
     if r.returncode != 0 or b"Undefined item" in r.stdout:
-        raise Failure("GDB を使えません：%s（終了コード %d）：%s"
+        raise Failure("cannot use GDB: %s (exit code %d): %s"
                       % (gdb, r.returncode, r.stdout.decode("utf-8", "replace").strip()))
     return gdb
 
@@ -259,13 +259,21 @@ def logging_program(work, name, program):
     return script
 
 
+def store_python(folder):
+    """Python のない Windows と同じ PATH を返す：Microsoft Store を案内して失敗するだけの python.exe があり、py はない"""
+    os.makedirs(folder)
+    shutil.copy(shutil.which("where"), os.path.join(folder, "python.exe"))      # 必ず失敗するプログラム
+    return os.pathsep.join([folder] + [name for name in os.environ["PATH"].split(os.pathsep)
+                                       if not os.path.exists(os.path.join(name, "py.exe"))])
+
+
 def read_hex(path):
     """Intel HEX のファイルの内容：{アドレス: 値}"""
     memory = {}
     for line in read_text(path).splitlines():
         data = bytes.fromhex(line[1:])
         if line[:1] != ":" or sum(data) & 0xFF or len(data) != data[0] + 5 or data[3] > 1:
-            raise Failure("Intel HEX の行ではありません：%s：%s" % (path, line))
+            raise Failure("not an Intel HEX line: %s: %s" % (path, line))
         memory.update(enumerate(data[4:-1], data[1] << 8 | data[2]))
     return memory
 
@@ -274,7 +282,7 @@ def check_files(directory, expected):
     """directory に、expected（テストが作るもの）以外のファイルができていないことを確かめる"""
     extra = sorted(set(os.listdir(directory)) - set(expected))
     if extra:
-        raise Failure("余計なファイルができました：%s（%s）" % (" ".join(extra), directory))
+        raise Failure("unexpected files were created: %s (%s)" % (" ".join(extra), directory))
 
 
 def free_port():
@@ -352,7 +360,7 @@ class Sketch:
         self.name, self.path, self.out, self.expected = name, path, out, expected
         self.build = os.path.join(out, "build")
         self.log = os.path.join(out, "test.log")
-        self.error = "まだビルドしていません"
+        self.error = "not built yet"
 
     def file(self, ext):
         """ビルドしたファイル（ext は .com など）"""
@@ -365,7 +373,7 @@ class Tester:
         self.core = os.path.join(env["ARDUINO_DIRECTORIES_USER"], "hardware", "Z80Core", "z80")
         self.cli = shutil.which("arduino-cli")
         if not self.cli:
-            raise Failure("arduino-cli がありません")
+            raise Failure("arduino-cli not found")
         self._cache = {}
 
     def _once(self, key, find):
@@ -395,7 +403,7 @@ class Tester:
                 shutil.copy2(path, folder)
             code, output = fetchcheck.run(folder, "fetch-tools", ["sdcc"], self.env, timeout=900)
             if code != 0:
-                raise Failure("SDCC を取得できません（%d）\n%s" % (code, tail(output)))
+                raise Failure("cannot download SDCC (%d)\n%s" % (code, tail(output)))
             return os.path.join(folder, "deps", "bin").replace("\\", "/") + "/"
         return self._once("sdcc_dir", fetch)
 
@@ -408,12 +416,12 @@ class Tester:
     def debug_info(self, sketch):
         for e in (".elf", ".gdb"):
             if not os.path.exists(sketch.file(e)):
-                raise Failure("デバッグ用のファイルがビルドでできていません：%s" % sketch.file(e))
+                raise Failure("the build did not create the file for debugging: %s" % sketch.file(e))
         conf = debugcheck.debug_info(self.cli, FQBN, sketch.build, sketch.path, self.env)
         if os.environ.get("Z80CORE_GDB"):
             gdb = shutil.which(os.environ["Z80CORE_GDB"])
             if not gdb:
-                raise Failure("Z80CORE_GDB の GDB がありません：%s" % os.environ["Z80CORE_GDB"])
+                raise Failure("the GDB of Z80CORE_GDB does not exist: %s" % os.environ["Z80CORE_GDB"])
             conf["gdbPath"] = gdb
         return conf
 
@@ -445,7 +453,7 @@ class Tester:
                 if not isinstance(e, subprocess.TimeoutExpired):
                     raise
                 ok = False
-                f.write(("\n%d 秒たっても終わらないので、止めました\n" % limit).encode("utf-8"))
+                f.write(("\nstopped because it did not end within %d seconds\n" % limit).encode("utf-8"))
         with open(log, "r+", encoding="utf-8", errors="replace", newline="") as f:
             output = f.read()
             f.seek(0)
@@ -454,17 +462,17 @@ class Tester:
 
     def check_build(self, sketch):
         ok, output = self.compile(sketch.path, sketch.out, compiler=None if sketch.name in EVERY_OS else self.sdcc_dir())
-        sketch.error = "ビルドに失敗したため、確かめられません"
+        sketch.error = "cannot be checked because the build failed"
         if not ok:
-            raise Failure("ビルドに失敗しました（%s）\n%s" % (sketch.log, tail(output)))
+            raise Failure("the build failed (%s)\n%s" % (sketch.log, tail(output)))
         missing = [e for e in (".com", ".elf", ".gdb") if not os.path.exists(sketch.file(e))]
         if ".com" not in missing:
             sketch.error = None     # .COM があれば、警告が出ても、実行とデバッグは確かめる
-        warnings = [line for line in output.splitlines() if re.search(r"警告|\bwarning\b", line, re.I)]
+        warnings = [line for line in output.splitlines() if re.search(r"\bwarning\b", line, re.I)]
         if warnings:
-            raise Failure("警告が出ました（%s）\n%s" % (sketch.log, tail("\n".join(warnings))))
+            raise Failure("the build showed warnings (%s)\n%s" % (sketch.log, tail("\n".join(warnings))))
         if missing:
-            raise Failure("ビルドしたファイルがありません（%s）：%s" % (sketch.log, " ".join(missing)))
+            raise Failure("the build did not create a file (%s): %s" % (sketch.log, " ".join(missing)))
         check_files(os.path.join(sketch.out, "cwd"), [])
         # bdos.h の、スケッチで使わない関数は .COM に入らない
         source = "".join(read_text(p) for p in glob.glob(os.path.join(glob.escape(sketch.path), "*.*")))
@@ -473,23 +481,23 @@ class Tester:
         library = [os.path.basename(p)[:-2] for p in library]
         unused = [f for f in library if f in linked and f != "bdos" and not re.search(r"\b%s\b" % f, source)]
         if unused:
-            raise Failure("使わない関数が .COM に入っています：%s" % " ".join(unused))
+            raise Failure("unused functions are in the .COM file: %s" % " ".join(unused))
 
     def check_build_error(self, path):
         """ビルドが、原因を示して失敗する"""
         out = os.path.join(self.work, "compile-error", os.path.basename(path))
         ok, output = self.compile(path, out)
         if ok:
-            raise Failure("ビルドが失敗しません")
+            raise Failure("the build did not fail")
         for want in read_text(os.path.join(path, "expected.txt")).splitlines():
             if want not in output:
-                raise Failure("ビルドの出力に「%s」がありません\n%s" % (want, tail(output)))
+                raise Failure("\"%s\" is not in the build output\n%s" % (want, tail(output)))
 
     def build(self, path, out, **kwargs):
         """ビルドして、(出力, {名前: アドレス}) を返す。失敗したら、この項目も失敗にする"""
         ok, output = self.compile(path, out, **kwargs)
         if not ok:
-            raise Failure("ビルドに失敗しました（%s）\n%s" % (out, tail(output)))
+            raise Failure("the build failed (%s)\n%s" % (out, tail(output)))
         noi = os.path.join(out, "build", os.path.basename(path) + ".ino.noi")
         return output, dict(re.findall(r"^DEF (\w+) (0x[0-9A-Fa-f]+)", read_text(noi), re.M))
 
@@ -503,7 +511,7 @@ class Tester:
             # sdcpp が表示するソースの行（番号 | 文）は数えない
             lines = [line for line in output.splitlines() if re.search(r"^(?! *\d+ \|).*\bwarning\b", line, re.I)]
             if len(lines) != len(want) or not all(any(w in line for line in lines) for w in want):
-                raise Failure("%s：出るべき警告 %s\n%s" % (level, want, tail(output)))
+                raise Failure("%s: expected warnings: %s\n%s" % (level, want, tail(output)))
 
     def check_flags(self):
         """オプションを足す設定が、公式の Core と同じ種類のファイルに届く"""
@@ -517,18 +525,18 @@ class Tester:
         _, symbols = self.build(path, out, options=options)
         found = {s.lstrip("_") for s in symbols if re.match(r"_\w+_from_", s)}
         if found != want:
-            raise Failure("届いた設定が違います：%s" % " ".join(sorted(found)))
+            raise Failure("wrong settings were passed: %s" % " ".join(sorted(found)))
         _, symbols = self.build(path, out)
         found = [s for s in symbols if "from_" in s]
         if found:
-            raise Failure("指定していない設定が届いています：%s" % " ".join(found))
+            raise Failure("settings that were not specified were passed: %s" % " ".join(found))
         # sdar と、リンクの sdcc に届いたことは、ないオプションのエラーと警告で確かめる
         path = os.path.join(ROOT, "libraries", "CPM", "examples", "HelloWorld")
         for name, want in (("ar", "unrecognized option [`']--no-such-option'"),
                            ("c.elf", "unknown compiler option '--no-such-option'")):
             _, output = self.compile(path, out, options=["--build-property", "compiler.%s.extra_flags=--no-such-option" % name])
             if not re.search(want, output):
-                raise Failure("compiler.%s.extra_flags が届いていません\n%s" % (name, tail(output)))
+                raise Failure("compiler.%s.extra_flags was not passed\n%s" % (name, tail(output)))
 
     def check_memory(self, sketch):
         """変数が、使えるメモリーの上限までならビルドでき、1 バイト多いと、理由を示して失敗する"""
@@ -539,12 +547,12 @@ class Tester:
             ok, output = self.compile(sketch.path, out, options=["--build-property", "compiler.cpp.extra_flags=-DSIZE=%d" % size])
             used = re.search(r"Sketch uses (\d+) bytes", output), re.search(r"Global variables use (\d+) bytes", output)
             if not all(used):
-                raise Failure("大きさの表示がありません（%s）\n%s" % (out, tail(output)))
+                raise Failure("the sizes are not shown (%s)\n%s" % (out, tail(output)))
             return ok, output, [int(m.group(1)) for m in used]
 
         ok, output, (program, data) = compile(1000)
         if not ok or program != os.path.getsize(os.path.join(out, "build", "Memory.ino.com")) or data != 1000:
-            raise Failure("変数が 1000 バイトのとき：%d バイトのプログラムと %d バイトの変数\n%s" % (program, data, tail(output)))
+            raise Failure("with variables of 1000 bytes: the program is %d bytes and the variables are %d bytes\n%s" % (program, data, tail(output)))
         low = "Low memory available"
         for free, want_ok, want in ((512, True, None), (511, True, low), (0, True, low),
                                     (-1, False, "data section exceeds available space in board"),
@@ -552,10 +560,10 @@ class Tester:
             ok, output, used = compile(limit - program - free)
             # 65535 バイトのときは、ループの比較が変わるので、プログラムの大きさが変わる
             if used != [os.path.getsize(os.path.join(out, "build", "Memory.ino.com")), limit - program - free]:
-                raise Failure("残り %d バイトのとき：大きさの表示が違います\n%s" % (free, tail(output)))
+                raise Failure("with %d bytes left: the sizes shown are wrong\n%s" % (free, tail(output)))
             if ok != want_ok or (want and want not in output) or (not want and low in output):
-                raise Failure("残り %d バイトのとき：ビルドが%sすべきで、「%s」を%s\n%s" % (
-                    free, "成功" if want_ok else "失敗", want or low, "表示すべき" if want else "表示すべきでない", tail(output)))
+                raise Failure("with %d bytes left: the build should %s, and \"%s\" should %s\n%s" % (
+                    free, "succeed" if want_ok else "fail", want or low, "be shown" if want else "not be shown", tail(output)))
 
     def check_rebuild(self, sketch):
         """もう一度ビルドすると、変わったファイルと、変わったヘッダーを読み込むファイルだけをコンパイルする"""
@@ -583,15 +591,15 @@ class Tester:
                     f.write("\n")
             found = changed()
             if found != want or not set(want) < set(every):
-                raise Failure("%s：コンパイルすべきファイルは %s、したファイルは %s" % (
-                    path + " を変えたとき" if path else "何も変えないとき", want, found))
+                raise Failure("%s: files to compile: %s, files compiled: %s" % (
+                    path + " changed" if path else "nothing changed", want, found))
 
     def check_binary(self):
         """B0〜B11111111 が、桁数の違うものも含めてすべてあり、値が名前のとおり"""
         found = re.findall(r"^#define (B[01]+) (\d+)$", read_text(os.path.join(ROOT, "cores", "arduino", "binary.h")), re.M)
         want = {("B" + format(value, "0%db" % digits), str(value)) for digits in range(1, 9) for value in range(1 << digits)}
         if len(found) != len(want) or set(found) != want:
-            raise Failure("違う定数：%s" % " ".join(sorted("%s=%s" % x for x in want ^ set(found))))
+            raise Failure("wrong constants: %s" % " ".join(sorted("%s=%s" % x for x in want ^ set(found))))
 
     def check_assembly_library(self):
         """アセンブリのファイル（.S）だけがヘッダーを読み込むライブラリも、見つかって使える"""
@@ -600,7 +608,7 @@ class Tester:
         _, symbols = self.build(os.path.join(options, "AssemblyLibrary"), os.path.join(self.work, "build", "AssemblyLibrary"),
                                 options=["--library", library])
         if "_from_assembly_library" not in symbols:
-            raise Failure("アセンブリのファイルが、プログラムに入っていません")
+            raise Failure("the assembly file is not in the program")
 
     def check_precompiled(self):
         """コンパイル済みのライブラリ（library.properties の precompiled と ldflags）をリンクできる"""
@@ -623,15 +631,15 @@ class Tester:
         files = sorted(glob.glob(os.path.join(glob.escape(library), "**"), recursive=True))
         _, symbols = self.build(path, os.path.join(top, "precompiled"), options=["--library", library])
         if "_precompiled" not in symbols:
-            raise Failure("ライブラリの関数が、プログラムに入っていません")
+            raise Failure("the functions of the library are not in the program")
         programs = []
         for name in ("source", "precompiled"):
             with open(os.path.join(top, name, "build", "Precompiled.ino.com"), "rb") as f:
                 programs.append(f.read())
         if programs[0] != programs[1]:
-            raise Failure("ソースからビルドしたときと、プログラムが違います")
+            raise Failure("the program is different from the one built from the source")
         if sorted(glob.glob(os.path.join(glob.escape(library), "**"), recursive=True)) != files:
-            raise Failure("ライブラリのフォルダに、余計なファイルができました")
+            raise Failure("unexpected files were created in the library folder")
 
     def check_standard_library(self, sketch):
         """標準ライブラリを、1 つのフォルダからだけリンクする。SDCC が探すフォルダには、ないものや、別の SDCC の
@@ -641,7 +649,7 @@ class Tester:
             return sorted({os.path.realpath(f) for f in found})
 
         if len(folders(sketch.build)) != 1:
-            raise Failure("標準ライブラリのフォルダが 1 つではありません：%s" % folders(sketch.build))
+            raise Failure("the standard library is not in exactly one folder: %s" % folders(sketch.build))
         out = os.path.join(sketch.out, "library")
         programs = os.path.join(sketch.out, "library-sdcc")
         shutil.rmtree(programs, ignore_errors=True)
@@ -656,11 +664,11 @@ class Tester:
                 f.write('exec %s "$@"\n' % command)
             os.chmod(f.name, 0o755)
         ok, output = self.compile(sketch.path, out, compiler=programs + "/")
-        warnings = [line for line in output.splitlines() if re.search(r"警告|\bwarning\b", line, re.I)]
+        warnings = [line for line in output.splitlines() if re.search(r"\bwarning\b", line, re.I)]
         if not ok or warnings:
-            raise Failure("探すフォルダの最初にないフォルダがあると、ビルドできません（%s）\n%s" % (out, tail(output)))
+            raise Failure("the build fails when the first search folder does not exist (%s)\n%s" % (out, tail(output)))
         if folders(os.path.join(out, "build")) != folders(sketch.build):
-            raise Failure("別の標準ライブラリを使いました：%s" % folders(os.path.join(out, "build")))
+            raise Failure("another standard library was used: %s" % folders(os.path.join(out, "build")))
 
     def check_export(self, sketch):
         """「コンパイル済みバイナリをエクスポート」。スケッチのフォルダに書き込むので、複製で確かめる"""
@@ -671,12 +679,12 @@ class Tester:
         r = subprocess.run([self.cli, "compile", "-b", FQBN, "--export-binaries", copy],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=self.env)
         if r.returncode != 0:
-            raise Failure("ビルドに失敗しました\n" + tail(r.stdout.decode("utf-8", "replace")))
+            raise Failure("the build failed\n" + tail(r.stdout.decode("utf-8", "replace")))
         folder = os.path.join(copy, "build", "Z80Core.z80.cpm")
         want = [name + ".ino" + e for e in (".cdb", ".com", ".elf", ".gdb", ".hex", ".ihx", ".map", ".noi")]
         missing = sorted(set(want) - set(os.listdir(folder)))
         if missing:
-            raise Failure("ファイルがありません：%s" % " ".join(missing))
+            raise Failure("missing file: %s" % " ".join(missing))
         # ほかのデバッガやツールのためのファイル（README.md の「ビルドで出力するファイル」）
         parts = [".rst", ".lst", ".adb", ".asm", ".dumpraw1", ".dumprassgn"]
         want = [os.path.join("sketch", name + ".ino.cpp" + e) for e in parts]
@@ -684,14 +692,14 @@ class Tester:
         missing = [f for f in want if not os.path.exists(os.path.join(sketch.build, f))
                    or not os.path.getsize(os.path.join(sketch.build, f))]
         if missing or not crt0:
-            raise Failure("ビルドフォルダにファイルがありません：%s" % " ".join(missing or ["crt0 の .rst"]))
+            raise Failure("missing file in the build folder: %s" % " ".join(missing or [".rst of crt0"]))
         # .hex と .ihx は、0100h に置く .COM と同じ内容
         with open(os.path.join(folder, name + ".ino.com"), "rb") as f:
             program = f.read()
         for ext in (".hex", ".ihx"):
             memory = read_hex(os.path.join(folder, name + ".ino" + ext))
             if not program or memory != dict(enumerate(program, 0x100)):
-                raise Failure("%s の内容が、.com と違います（%d バイトと %d バイト）" % (ext, len(memory), len(program)))
+                raise Failure("the contents of %s are different from .com (%d bytes and %d bytes)" % (ext, len(memory), len(program)))
         # .map・.noi・.cdb は、同じプログラムの main() のアドレスを示す
         address = {
             ".map": r"^ +([0-9A-F]{8})  _main ", ".noi": r"^DEF _main 0x([0-9A-F]+)$",
@@ -699,7 +707,7 @@ class Tester:
         found = {ext: re.findall(pattern, read_text(os.path.join(folder, name + ".ino" + ext)), re.M)
                  for ext, pattern in address.items()}
         if any(len(f) != 1 for f in found.values()) or len({int(f[0], 16) for f in found.values()}) != 1:
-            raise Failure("main() のアドレスが、ファイルによって違います：%s" % found)
+            raise Failure("the address of main() is different between the files: %s" % found)
 
     def check_old_elf(self, sketch):
         """.elf を作れなかったビルドで、前の .elf と .gdb を残さない（新しいプログラムを、前の行と変数でデバッグしないように）"""
@@ -717,19 +725,24 @@ class Tester:
                                env=dict(self.env, **env))
             output = tail(r.stdout.decode("utf-8", "replace"))
             if r.returncode != 0:
-                raise Failure("ビルドに失敗しました\n" + output)
+                raise Failure("the build failed\n" + output)
             return output, [f for f in files if os.path.exists(f) and os.path.getsize(f)]
 
         # PYTHONHOME に Python がないと、Python は起動してすぐ失敗する
-        for what, env in (("Python 3 がない", {"Z80CORE_PYTHON": missing}), ("変換の失敗", {"PYTHONHOME": missing})):
+        cases = [("no Python 3", {"Z80CORE_PYTHON": missing}, "Python 3 not found"),
+                 ("conversion failure", {"PYTHONHOME": missing}, "failed to create the ELF file")]
+        if WINDOWS:
+            path = store_python(os.path.join(sketch.out, "old-elf", "store"))
+            cases.append(("python.exe of Microsoft Store", {"PATH": path, "Z80CORE_PYTHON": ""}, "Python 3 not found"))
+        for what, env, warning in cases:
             output, found = compile_sketch({})
             if found != files:
-                raise Failure("デバッグ用のファイルができません\n" + output)
+                raise Failure("the files for debugging were not created\n" + output)
             # デバッグ中の GDB と同じように、.elf を開いておく（Windows では、開いているファイルを消せない）
             with open(files[0], "rb"):
                 output, found = compile_sketch(env)
-            if found or not re.search(r"警告|warning", output):
-                raise Failure("%s：前のファイルが残っているか、警告が出ません：%s\n%s" % (what, " ".join(found), output))
+            if found or "warning: " + warning not in output:
+                raise Failure("%s: the previous files are left, or no warning is shown: %s\n%s" % (what, " ".join(found), output))
 
     def check_rom_folder(self):
         """ROM を置く場所が、README.md の「ROM の取得」と同じ"""
@@ -746,7 +759,7 @@ class Tester:
         for settings, want in cases:
             found = print_rom_dir(dict(env, **settings))
             if os.path.normcase(found) != os.path.normcase(want):
-                raise Failure("%s のとき、%s になるべきが %s" % (settings or "設定なし", want, found))
+                raise Failure("with %s: should be %s, but is %s" % (settings or "no settings", want, found))
 
     def fetch_folder(self, name):
         """取得の失敗を確かめるフォルダを、空にして返す"""
@@ -776,30 +789,30 @@ class Tester:
         try:
             fetchcheck.copy_core(self.core, core, server.url)
             ok, output = self.compile(sketch.path, out, env)
-            for want in ("GDB の取得に失敗しました|failed to download the GDB",
-                         "ROM の取得に失敗しました|failed to download the ROM"):
+            for want in ("failed to download the GDB",
+                         "failed to download the ROM"):
                 if not ok or not re.search(want, output):
-                    raise Failure("「%s」と警告して、ビルドは成功するべきが\n%s" % (want, tail(output)))
+                    raise Failure("the build should succeed with the warning \"%s\"\n%s" % (want, tail(output)))
             with open(os.path.join(out, "build", os.path.basename(sketch.file(".com"))), "rb") as f, \
                     open(sketch.file(".com"), "rb") as g:
                 if f.read() != g.read():
-                    raise Failure("取得に失敗したときの .com が違います")
+                    raise Failure("the .com file is different when the download failed")
             mame = quiet_mame(self.mame(), os.path.join(folder, "mame"), env)
             r = subprocess.run([self.cli, "upload", "-b", FQBN, "--input-dir", os.path.join(out, "build"), sketch.path],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=mame,
                                cwd=folder, timeout=120)
             output = r.stdout.decode("utf-8", "replace")
-            want = r"ROM フォルダ（環境変数 Z80CORE_ROM_DIR）への取得に失敗しました|failed to download to the ROM folder"
+            want = "failed to download to the ROM folder"
             if r.returncode == 0 or not re.search(want, output):
-                raise Failure("ROM がないとき、書き込みは、理由を表示して失敗するべきが（%d）\n%s"
+                raise Failure("without the ROM, upload should show the reason and fail (%d)\n%s"
                               % (r.returncode, tail(output)))
             if os.path.exists(os.path.join(folder, "mame", "mame-args.txt")):
-                raise Failure("ROM がないのに、MAME を起動しました")
+                raise Failure("MAME was started without the ROM")
             with open(os.path.join(core, "platform.local.txt"), "w", encoding="utf-8") as f:
                 f.write("compiler.path={runtime.platform.path}/tools/deps/bin/\n")
             ok, output = self.compile(sketch.path, out, env)
-            if ok or not re.search("ツールをダウンロードできませんでした|cannot download the tools", output):
-                raise Failure("SDCC がないとき、ビルドは、理由を表示して失敗するべきが\n%s" % tail(output))
+            if ok or not re.search("cannot download the tools", output):
+                raise Failure("without SDCC, the build should show the reason and fail\n%s" % tail(output))
         finally:
             server.close()
 
@@ -814,10 +827,10 @@ class Tester:
                 for p in glob.glob(os.path.join(ROOT, "libraries", "*", "examples", "*"))]
         missing = [w for w in want if not any(e.endswith(os.path.normcase(w)) for e in examples)]
         if not want or missing:
-            raise Failure("スケッチ例に出ません：%s\n%s%s" % (missing, text, r.stderr.decode("utf-8", "replace")))
+            raise Failure("not in the examples: %s\n%s%s" % (missing, text, r.stderr.decode("utf-8", "replace")))
         missing = [p for p in glob.glob(os.path.join(ROOT, "libraries", "*")) if not os.path.exists(os.path.join(p, "README.md"))]
         if missing:
-            raise Failure("ライブラリの README.md がありません：%s" % missing)
+            raise Failure("no README.md in the library: %s" % missing)
 
     # --- MAME での実行 --------------------------------------------------------
 
@@ -867,34 +880,34 @@ class Tester:
             try:
                 conn, _ = srv.accept()
             except socket.timeout:
-                raise Failure("MAME がシリアルポートに接続しません（%s）\n%s" % (log.name, tail(read_text(log.name))))
+                raise Failure("MAME did not connect to the serial port (%s)\n%s" % (log.name, tail(read_text(log.name))))
             con = Console(conn)
             # ROM のモニタのプロンプト（*）で CPM を入力し、CF カードから CP/M 2.2 を起動する。
             # このとき A: は CF カードになる。
             if not con.wait_for("*", BOOT_TIMEOUT):
-                raise Failure("ROM のモニタのプロンプトが出ません\n" + tail(con.text()))
+                raise Failure("no prompt of the ROM monitor\n" + tail(con.text()))
             con.send("CPM\r")
             if not con.wait_for("\nA>", BOOT_TIMEOUT):
-                raise Failure("CP/M のプロンプトが出ません\n" + tail(con.text()))
+                raise Failure("no prompt of CP/M\n" + tail(con.text()))
             command = "TEST"
             if os.path.exists(os.path.join(sketch.path, "command.txt")):
                 command += " " + read_text(os.path.join(sketch.path, "command.txt")).rstrip("\n")
             con.send(command + "\r")
             if not con.wait_for(command + "\r", BOOT_TIMEOUT) or not con.wait_for("\n", BOOT_TIMEOUT):
-                raise Failure("CP/M がコマンドを受け付けません\n" + tail(con.text()))
+                raise Failure("CP/M did not accept the command\n" + tail(con.text()))
             start = con.mark
             if os.path.exists(input_file):
                 if not con.wait_for("READY\r\n", RUN_TIMEOUT):
-                    raise Failure("READY が出力されません\n" + tail(con.text(start)))
+                    raise Failure("READY was not output\n" + tail(con.text(start)))
                 with open(input_file, "rb") as f:
                     con.send(f.read().replace(b"\r\n", b"\r").replace(b"\n", b"\r"))
             if gdb:
                 try:
                     code = gdb_proc.wait(timeout=60)
                 except subprocess.TimeoutExpired:
-                    raise Failure("GDB が終わりません\n" + tail(read_text(gdb_out.name)))
+                    raise Failure("GDB did not end\n" + tail(read_text(gdb_out.name)))
                 if code != 0:
-                    raise Failure("GDB が失敗しました（%d）\n%s" % (code, tail(read_text(gdb_out.name))))
+                    raise Failure("GDB failed (%d)\n%s" % (code, tail(read_text(gdb_out.name))))
             # CP/M に戻るまで待ち、その後に余計な出力がないことも確かめる
             if expected.endswith("A>\n"):
                 con.wait_for("\nA>", RUN_TIMEOUT)
@@ -902,7 +915,7 @@ class Tester:
             else:
                 con.collect(IDLE_TIME)
                 if proc.poll() is not None:
-                    raise Failure("MAME が途中で終わりました（%s）\n%s" % (log.name, tail(read_text(log.name))))
+                    raise Failure("MAME ended too early (%s)\n%s" % (log.name, tail(read_text(log.name))))
             output = con.text(start)
         finally:
             for p in filter(None, (gdb_proc, proc)):
@@ -922,12 +935,12 @@ class Tester:
         if want.endswith("A>\n"):
             want = want[:-1]        # プロンプトの後に改行はない
         if output != want:
-            raise Failure("コンソールの出力が違います\n  --- 出力されるべきもの\n%s  --- 出力\n%s"
+            raise Failure("wrong console output\n  --- expected\n%s  --- output\n%s"
                           % (tail(want), tail(output)))
 
     def check_run(self, sketch):
         if not os.path.exists(sketch.expected):
-            raise Failure("出力されるべきもののファイルがありません：%s" % sketch.expected)
+            raise Failure("no file of the expected output: %s" % sketch.expected)
         self.compare(sketch, self.run_program(sketch))
 
     def check_gdb_commands(self, sketch):
@@ -955,18 +968,18 @@ class Tester:
         lines = output["stdout"].splitlines()
         if output["stderr"] or len(lines) != 2 or not re.search(r"A:\w+\.COM$", lines[0]) \
                 or not lines[1].startswith("Average speed: "):
-            raise Failure("余計な出力があります\n%s%s" % (tail(output["stdout"]), tail(output["stderr"])))
+            raise Failure("unexpected output\n%s%s" % (tail(output["stdout"]), tail(output["stderr"])))
         args, alsa = read_text(os.path.join(out, "mame-args.txt")).splitlines()
         if "-cfg_directory" not in args.split(" -hard ")[0]:
-            raise Failure("MAME の設定の置き場所（-cfg_directory）の指定がありません")
+            raise Failure("the folder of the MAME settings (-cfg_directory) is not specified")
         if "-verbose" in args:
-            raise Failure("詳細を表示する設定ではないのに、MAME に -verbose を渡しています：%s" % args)
+            raise Failure("-verbose is passed to MAME without the setting to show details: %s" % args)
         # テストでは音を使わないので、Linux で音の設定のエラーを表示させない指定（run-cpm.sh）は、指定だけを確かめる
         if LINUX and ("-midiprovider none" not in args or os.path.exists("/usr/share/alsa/alsa.conf") and not alsa):
-            raise Failure("音の設定のエラーを表示させない指定がありません：%s（ALSA_CONFIG_DIR=%s）" % (args, alsa))
+            raise Failure("the options to hide the sound setting errors are missing: %s (ALSA_CONFIG_DIR=%s)" % (args, alsa))
         check_files(out, UPLOAD_FILES)
         if debugger and not (os.path.exists(debug_log) and "MAME debugger" in read_text(debug_log)):
-            raise Failure("MAME のデバッガが動いていません：%s" % read_text(os.path.join(out, "mame-args.txt")))
+            raise Failure("the MAME debugger is not running: %s" % read_text(os.path.join(out, "mame-args.txt")))
         check_screen(sketch, out, log)
 
     # --- 設定（README.md の「設定」）---------------------------------------------
@@ -984,11 +997,11 @@ class Tester:
         logs = {name: os.path.join(folder, name + "-args.txt") for name in ("mame", "python")}
         for name, log in logs.items():
             if not os.path.exists(log):
-                raise Failure("設定した %s が使われていません" % name)
+                raise Failure("the specified %s is not used" % name)
         if values["rom_dir"] not in read_text(logs["mame"]):
-            raise Failure("設定した ROM フォルダが使われていません：%s" % read_text(logs["mame"]))
+            raise Failure("the specified ROM folder is not used: %s" % read_text(logs["mame"]))
         if script not in read_text(logs["python"]):
-            raise Failure("設定した Python で %s が動いていません：%s" % (script, read_text(logs["python"])))
+            raise Failure("%s did not run with the specified Python: %s" % (script, read_text(logs["python"])))
         for log in logs.values():
             os.remove(log)
 
@@ -1024,13 +1037,13 @@ class Tester:
         ok, output = self.compile(sketch.path, os.path.join(top, "compile"), env, options=["-v", "--optimize-for-debug"])
         build = os.path.join(top, "compile", "build")
         if "-DF_CPU=4000000L " not in output or "-DF_CPU=7372800L " in output:
-            raise Failure("boards.local.txt の CPU クロックが使われていません\n" + tail(output))
+            raise Failure("the CPU clock in boards.local.txt is not used\n" + tail(output))
         if " -DFROM_DEBUG " not in output or " -DFROM_RELEASE " in output:
-            raise Failure("「デバッグに最適化」のオプションが使われていません\n" + tail(output))
-        if not ok or re.search(r"警告|(?<!disable-)\bwarning\b", output, re.I):
-            raise Failure("ビルドに失敗したか、警告が出ました\n" + tail(output))
+            raise Failure("the options of \"Optimize for Debugging\" are not used\n" + tail(output))
+        if not ok or re.search(r"(?<!disable-)\bwarning\b", output, re.I):
+            raise Failure("the build failed or showed warnings\n" + tail(output))
         if "cdb2elf.py" not in read_text(os.path.join(folder, "python-args.txt")):
-            raise Failure("ビルドで、設定した Python が使われていません")
+            raise Failure("the build did not use the specified Python")
 
         out = os.path.join(top, "upload")
         os.mkdir(out)
@@ -1038,14 +1051,14 @@ class Tester:
         run_mame([self.cli, "upload", "-v", "-b", FQBN, "--input-dir", build, sketch.path], out, env, log)
         check_screen(sketch, out, log)
         if "-verbose" not in read_text(os.path.join(folder, "mame-args.txt")):
-            raise Failure("詳細を表示する設定で、MAME に -verbose を渡していません")
+            raise Failure("-verbose is not passed to MAME with the setting to show details")
         self.check_settings_used(folder, values, "mkdisk.py")
 
         out = os.path.join(top, "debug")
         os.mkdir(out)
         conf = debugcheck.debug_info(self.cli, FQBN, build, sketch.path, env)
         if conf.get("gdbPath") != gdb.replace("\\", "/"):
-            raise Failure("設定した GDB が使われません：%s" % conf.get("gdbPath"))
+            raise Failure("the specified GDB is not used: %s" % conf.get("gdbPath"))
         ino = os.path.join(sketch.path, os.path.basename(sketch.path) + ".ino")
         line = read_text(ino).splitlines().index("    p_termcpm();") + 1
         s = debugcheck.DebugSession(conf, out, env, os.path.join(out, "debug.log"), gdb_cwd=out)
@@ -1053,12 +1066,12 @@ class Tester:
             error = s.start([(ino, line)])
             stop = None if error else s.wait_stop(60)
             if not error and (not stop or stop[:3] != ("breakpoint-hit", os.path.basename(ino), line)):
-                error = "%d 行で止まるべきが %s" % (line, stop)
+                error = "should stop at line %d, but got %s" % (line, stop)
             error = error or s.stop(False)
         finally:
             s.close()
         if error:
-            raise Failure("デバッグ：%s（%s）" % (error, os.path.join(out, "debug.log")))
+            raise Failure("debug: %s (%s)" % (error, os.path.join(out, "debug.log")))
         self.check_settings_used(folder, values, "mame-gdbserver.py")
 
     def check_menu(self, sketch):
@@ -1070,12 +1083,12 @@ class Tester:
                  for option in options}
         labels = re.findall(r"^(?:menu\.\w+|cpm\.menu\.\w+\.\w+)=(.*)$", text, re.M)
         if len(labels) != len(options) + 1 or not all(label.isascii() for label in labels):
-            raise Failure("メニューの表示が英語ではありません：%s" % labels)
+            raise Failure("the menu labels are not in English: %s" % labels)
         want = debugcheck.debug_info(self.cli, FQBN, sketch.build, sketch.path, self.env)
         if want["toolchain"] != "gcc":
-            raise Failure("debug.toolchain が違います：%s" % want["toolchain"])
+            raise Failure("wrong debug.toolchain: %s" % want["toolchain"])
         if len(found) < 3 or any(conf != want for conf in found.values()):
-            raise Failure("メニューの選択で、デバッグの設定が変わります：%s\n選択なし：%s" % (found, want))
+            raise Failure("the menu selection changes the debug settings: %s\nno selection: %s" % (found, want))
 
     def check_make(self):
         """README.md の「設定」の環境変数が、.env に書いたものも、環境変数にしたものも、make から渡る"""
@@ -1087,12 +1100,12 @@ class Tester:
         example = read_text(os.path.join(ROOT, ".env.example"))
         missing = [n for n in names if not re.search(r"^#?%s=" % n, example, re.M)]
         if not names or missing:
-            raise Failure(".env.example にありません：%s" % " ".join(missing))
+            raise Failure("not in .env.example: %s" % " ".join(missing))
         with open(os.path.join(out, "extras", "test-cpm.py"), "w") as f:
             f.write("import os\n[print(k, v) for k, v in sorted(os.environ.items()) if k.startswith('Z80CORE_') and v]\n")
         clean = {k: v for k, v in self.env.items() if k not in names}
         values = {n: "/my tools/" + n for n in names}
-        for case, env in (("環境変数", dict(clean, **values)), (".env", clean), ("指定なし", clean)):
+        for case, env in (("environment", dict(clean, **values)), (".env", clean), ("none", clean)):
             env_file = os.path.join(out, ".env")
             if case == ".env":
                 with open(env_file, "w") as f:
@@ -1101,8 +1114,8 @@ class Tester:
                 os.remove(env_file)
             r = subprocess.run(["make", "-s", "test"], cwd=out, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             got = r.stdout.decode("utf-8", "replace").splitlines()
-            if r.returncode != 0 or got != ([] if case == "指定なし" else ["%s %s" % v for v in sorted(values.items())]):
-                raise Failure("%s：make から渡る環境変数が違います\n%s" % (case, tail("\n".join(got))))
+            if r.returncode != 0 or got != ([] if case == "none" else ["%s %s" % v for v in sorted(values.items())]):
+                raise Failure("%s: wrong environment variables from make\n%s" % (case, tail("\n".join(got))))
 
     def check_deploy(self):
         """make deploy（WSL から Windows 側の Arduino15 へ Core をコピーする）"""
@@ -1137,7 +1150,7 @@ class Tester:
                               "sys.stdout.buffer.write((text + '\\r\\n').encode(code))\n" % home,
             "wslpath": windows + "path = os.fsencode(sys.argv[2])\nassert path.startswith(b'C:'), path\n"
                        "sys.stdout.buffer.write(os.fsencode(%r) + path[2:].replace(b'\\\\', b'/') + b'\\n')\n" % drive,
-            "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/1.2/boards.txt' ] || { echo 'Core がない' >&2; exit 1; }\n"
+            "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/1.2/boards.txt' ] || { echo 'the Core is missing' >&2; exit 1; }\n"
                   "exec /bin/cp \"$@\"\n" % (out, core),
             "mv": "#!/bin/sh\ncase \" $MV_FAIL \" in *\" $(basename \"$1\") \"*) echo 'Permission denied' >&2; exit 1 ;; esac\n"
                   "exec /bin/mv \"$@\"\n",
@@ -1177,21 +1190,21 @@ class Tester:
             others = " ".join(sorted(set(os.listdir(os.path.dirname(core))) - {"z80"}))
             books = " ".join(sorted(os.listdir(os.path.dirname(copy))))
             # 前の Core が残っていると伝えるのは、入れ替えに失敗して、残っているときだけ
-            told = "そのまま残っています" in output
+            told = "is still there" in output
             if ((r.returncode == 0) != (core_files is want if ok is None else ok) or got != core_files or others != rest
                     or books != book or told != (core_files is before and ok is None)
                     or (text or "") not in output or (not text and "error" in output)):
-                raise Failure("%s：make deploy の結果が違います（終了コード %d、Core の違い：%s、残ったフォルダ：%s、"
-                              "スケッチブック：%s）\n%s" % (
-                                  case, r.returncode, " ".join(sorted(got ^ core_files)) or "なし", others or "なし",
-                                  books or "なし", tail(output)))
+                raise Failure("%s: wrong result of make deploy (exit code %d, difference in the Core: %s, folders left: %s, "
+                              "sketchbook: %s)\n%s" % (
+                                  case, r.returncode, " ".join(sorted(got ^ core_files)) or "none", others or "none",
+                                  books or "none", tail(output)))
 
         # IDE の設定がないときは、既定の場所。前の make deploy がスケッチブックに入れた Core は、残さない。
         # WSL の設定によっては、PATH に Windows のものがない。そのときは、Windows の決まった場所の powershell.exe を使う。
         # .env に前の変数（Z80CORE_SKETCHBOOK_DIR）が残っていれば、使わないことを知らせる
         powershell = os.path.join(drive, "Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
         os.makedirs(os.path.dirname(powershell))
-        for case, setting in (("PATH に powershell.exe があるとき", ""), ("PATH に powershell.exe がないとき", default[1])):
+        for case, setting in (("powershell.exe is in PATH", ""), ("powershell.exe is not in PATH", default[1])):
             if setting:
                 os.rename(os.path.join(commands, "powershell.exe"), powershell)
             shutil.rmtree(default[0], ignore_errors=True)
@@ -1203,47 +1216,47 @@ class Tester:
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             output = r.stdout.decode("utf-8", "replace")
             if (r.returncode != 0 or files(default[0]) != {"packages/Z80Core/hardware/z80/" + name for name in want}
-                    or files(default[1]) or ("Z80CORE_SKETCHBOOK_DIR は使いません" in output) != bool(setting)):
-                raise Failure("IDE の設定がなく、%s：make deploy の結果が違います（%s）\n%s" % (
+                    or files(default[1]) or ("Z80CORE_SKETCHBOOK_DIR is not used" in output) != bool(setting)):
+                raise Failure("no IDE settings, %s: wrong result of make deploy (%s)\n%s" % (
                     case, " ".join(sorted(files(user))), tail(output)))
         with open(config, "w", encoding="utf-8") as f:
             f.write("directories:\n  data: C:\\データ\n  user: C:\\スケッチ\n")
         for path in (os.path.dirname(core), os.path.dirname(copy)):
             os.makedirs(path)
 
-        before, retry = want | {"1.1/old"}, "閉じてから、もう一度実行してください"
+        before, retry = want | {"1.1/old"}, "and run this again"
         deploying, old = os.path.join(out, "deploying"), os.path.join(core, "1.1", "old")
-        deploy("初めて入れるときに、新しい Core が使用中", set(), mv=".z80.new", text=retry)
+        deploy("first deploy, the new Core is in use", set(), mv=".z80.new", text=retry)
         write(os.path.join(copy, "old"))
-        deploy("スケッチブックの Core が使用中", want, mv="z80", text=retry, ok=False, book="z80")
-        deploy("スケッチブックの Core を削除できない", want, ".z80.old", rm=".z80.old",
-               text="スケッチブックにあった前の Core の一部", book=".z80.old")
+        deploy("the Core in the sketchbook is in use", want, mv="z80", text=retry, ok=False, book="z80")
+        deploy("the Core in the sketchbook cannot be deleted", want, ".z80.old", rm=".z80.old",
+               text="the previous Core that was in the sketchbook", book=".z80.old")
         write(deploying, old)
-        deploy("前の Core が使用中", before, mv="z80", text=retry, book=".z80.old")
-        deploy("新しい Core が使用中で、削除もできない", before, ".z80.new", mv=".z80.new", rm=".z80.new", text=retry,
+        deploy("the previous Core is in use", before, mv="z80", text=retry, book=".z80.old")
+        deploy("the new Core is in use and cannot be deleted", before, ".z80.new", mv=".z80.new", rm=".z80.new", text=retry,
                book=".z80.old")
         os.remove(deploying)
-        deploy("前の Core を元に戻せない", set(), ".z80.old", mv=".z80.new .z80.old", text=retry, book=".z80.old")
-        deploy("前の Core が .z80.old だけにあり、新しい Core が使用中", before, mv=".z80.new", text=retry, book=".z80.old")
+        deploy("the previous Core cannot be put back", set(), ".z80.old", mv=".z80.new .z80.old", text=retry, book=".z80.old")
+        deploy("the previous Core is only in .z80.old, and the new Core is in use", before, mv=".z80.new", text=retry, book=".z80.old")
         write(deploying)
-        deploy("前の Core を削除できない", want, ".z80.old", rm=".z80.old", text="置き換えましたが", book=".z80.old")
+        deploy("the previous Core cannot be deleted", want, ".z80.old", rm=".z80.old", text="the Core was replaced", book=".z80.old")
         write(old)
-        deploy("前の Core があるとき", want)
+        deploy("the previous Core exists", want)
         # リポジトリのクローンは、どこにあっても消さない
         write(old)
         for path, book in ((copy, "z80"), (core, ""), (os.path.join(core, "1.1"), "")):
             git = os.path.join(path, ".git")
             os.makedirs(git)
-            deploy("クローンがあるとき（%s）" % path, before, text="リポジトリのクローン", ok=False, book=book)
+            deploy("a clone exists (%s)" % path, before, text="a clone of the repository", ok=False, book=book)
             os.rmdir(git)
             if path == copy:
                 os.rmdir(copy)
         os.symlink(source, copy)
-        deploy("コピー元と同じフォルダがあるとき", before, text="リポジトリのクローン", ok=False, book="z80")
+        deploy("the destination is the source folder", before, text="a clone of the repository", ok=False, book="z80")
         # WSL の設定で Windows のプログラムを実行できないときは、何も変えずに、フォルダを指定する方法を知らせる
         with open(powershell, "wb") as f:
             f.write(b"MZ\0\n")
-        deploy("Windows のプログラムを実行できないとき", before, text="export Z80CORE_ARDUINO15_DIR=", ok=False, book="z80")
+        deploy("Windows programs cannot run", before, text="export Z80CORE_ARDUINO15_DIR=", ok=False, book="z80")
 
     def check_user_settings(self, sketch):
         """利用者の設定（platform.local.txt、boards.local.txt、GDB の設定、環境変数）があっても、このテストの結果は変わらず、
@@ -1293,19 +1306,19 @@ class Tester:
                    http_proxy="http://127.0.0.1:1", MAKEFLAGS="n")       # n は、コマンドを表示するだけ
         # XDG_CONFIG_HOME を変えると、PATH の python3 が mise のものだと、版が決まらない
         env.setdefault("Z80CORE_PYTHON", sys.executable)
-        items = ["エクスポート", "書き込み/CPM/examples/HelloWorld", "デバッグ/Debug", "デバッグ/コマンドライン",
-                 "デバッグ/IDEが終わったとき", "取得の失敗/ROM"] + ([] if WINDOWS else ["設定/make"])
+        items = ["export", "upload/CPM/examples/HelloWorld", "debug/Debug", "debug/command-line",
+                 "debug/ide-exit", "fetch-error/rom"] + ([] if WINDOWS else ["settings/make"])
         with open(os.path.join(top, "stderr.log"), "wb") as log:    # PYTHONVERBOSE の出力が入る
             r = subprocess.run([sys.executable, os.path.join(copy, "extras", "test-cpm.py")] + items,
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, env=env, timeout=600)
         output = r.stdout.decode("utf-8", "replace")
         if r.returncode != 0 or output.count("] PASS: ") < len(items):
-            raise Failure("利用者の設定で、テストの結果が変わりました（%d、%s）\n%s" % (r.returncode, log.name, output))
+            raise Failure("the user settings changed the result of the test (%d, %s)\n%s" % (r.returncode, log.name, output))
         changed = [path for path, text in settings.items() if read_text(path) != text]
         if changed:
-            raise Failure("利用者の設定のファイルが変わりました：%s" % " ".join(changed))
+            raise Failure("the files of the user settings changed: %s" % " ".join(changed))
         if [fetchcheck.files_in(f) for f in folders] != before:
-            raise Failure("スケッチのフォルダに、余計なファイルができました：%s" % " ".join(folders))
+            raise Failure("unexpected files were created in the sketch folder: %s" % " ".join(folders))
 
     def check_run_cpm(self, sketch):
         """run-cpm.sh（Windows では run-cpm.bat）で .COM を直接実行する。MAME・ROM フォルダ・Python 3 は、
@@ -1331,13 +1344,31 @@ class Tester:
                      out, env, log)
             check_screen(sketch, out, log)
             self.check_settings_used(out, values, "mkdisk.py")
+        # MAME か Python 3 がなければ、「書き込み」でもデバッグでも、指定の方法を示して終わる
+        conf = self.debug_info(sketch)
+        server = [conf["serverpath"]] + debugcheck.server_arguments(conf, debugcheck.free_port(), out)
+        none = os.path.join(out, "none")
+        cases = [("mame", command + [com], {"Z80CORE_MAME": none}), ("python", command + [com], {"Z80CORE_PYTHON": none}),
+                 ("python", server, {"Z80CORE_PYTHON": none})]
+        if WINDOWS:
+            store = {"PATH": store_python(os.path.join(out, "store")), "Z80CORE_PYTHON": ""}
+            cases += [("python", command + [com], store), ("python", server, store)]
+        for tool, start, missing in cases:
+            r = subprocess.run(start, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               cwd=out, env=dict(env, **missing), timeout=120)
+            output = r.stdout.decode("utf-8", "replace")
+            # cortex-debug は、サーバーの終了コードを見ない
+            if start is not server and r.returncode == 0 or "not found" not in output \
+                    or "Z80CORE_" + tool.upper() not in output or "tools.mame." + tool not in output:
+                raise Failure("without %s (%s), should show how to specify it and fail (%d)\n%s"
+                              % (tool, missing, r.returncode, tail(output)))
 
     # --- デバッグ -------------------------------------------------------------
 
     def check_lines(self, sketch):
         problems = debugcheck.check_lines(self.gdb(sketch), sketch.build)
         if problems:
-            raise Failure("%d 件のずれ\n%s" % (len(problems), "".join("  %s\n" % p for p in problems)))
+            raise Failure("%d differences\n%s" % (len(problems), "".join("  %s\n" % p for p in problems)))
 
     def check_debug(self, sketch, scenario, slow=0, launcher=()):
         """IDE の「デバッグの開始」と同じ形で始め、scenario の操作を行う。
@@ -1359,7 +1390,7 @@ class Tester:
         finally:
             s.close()
         if error:
-            raise Failure("%s（%s）" % (error, log))
+            raise Failure("%s (%s)" % (error, log))
         check_files(out, MAME_FILES + ["slow"] + [f for f in os.listdir(out) if re.fullmatch(r"debug(-\d+)?\.log|debug-(steps|breaks)\.txt", f)])
         check_files(sketch.path, before)
 
@@ -1374,7 +1405,7 @@ class Tester:
             try:
                 s.bind(("127.0.0.1", GDBSTUB_PORT))
             except OSError as e:
-                raise Failure("ポート %d が使われています（ほかの MAME を終了してから実行する）：%s"
+                raise Failure("port %d is in use (quit the other MAME before running this): %s"
                               % (GDBSTUB_PORT, e))
         out = os.path.join(sketch.out, "command-line")
         shutil.rmtree(out, ignore_errors=True)
@@ -1392,24 +1423,24 @@ class Tester:
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    cwd=out, timeout=150)
                 output = r.stdout.decode("utf-8", "replace")
-                if re.search("warning|警告", output):
-                    raise Failure("GDB が警告を表示しました\n%s" % tail(output))
+                if re.search("warning", output):
+                    raise Failure("GDB showed a warning\n%s" % tail(output))
                 check_patterns(output, [r"^Breakpoint \d+, setup \(\) at .*Debug\.ino:19", r"^19\t",
                                         r"^#1 .* in main \(\) at .*main\.c:14",
                                         r"^Breakpoint \d+, add \(\) at .*Debug\.ino:13", r"^13\t",
                                         r"^14\t", r"^\$1 = \{x = 3, y = 4\}"])
                 code = upload.wait(timeout=30)
             except subprocess.TimeoutExpired as e:
-                raise Failure("終わりません：%s\n%s" % (e.cmd[0], tail(read_text(log.name))))
+                raise Failure("did not end: %s\n%s" % (e.cmd[0], tail(read_text(log.name))))
             finally:
                 debugcheck.kill_tree(upload.pid)
                 upload.wait()
             if code != 0:
-                raise Failure("arduino-cli upload が失敗しました（%d）\n%s" % (code, tail(read_text(log.name))))
+                raise Failure("arduino-cli upload failed (%d)\n%s" % (code, tail(read_text(log.name))))
         # 書き込みとデバッグの MAME は、全画面ではなく、ウィンドウで開く
         args = read_text(os.path.join(out, "mame-args.txt"))
         if "-window" not in args.split():
-            raise Failure("MAME をウィンドウで開く指定（-window）がありません：%s" % args)
+            raise Failure("the option to open MAME in a window (-window) is missing: %s" % args)
 
 
 def run_mame(command, out, env, log):
@@ -1420,22 +1451,22 @@ def run_mame(command, out, env, log):
         try:
             code = p.wait(timeout=120)
         except subprocess.TimeoutExpired:
-            raise Failure("終わりません：%s\n%s" % (" ".join(command), tail(read_text(log))))
+            raise Failure("did not end: %s\n%s" % (" ".join(command), tail(read_text(log))))
         finally:
             debugcheck.kill_tree(p.pid)
             p.wait()
     if code != 0:
-        raise Failure("失敗しました（%d）：%s\n%s" % (code, " ".join(command), tail(read_text(log))))
+        raise Failure("failed (%d): %s\n%s" % (code, " ".join(command), tail(read_text(log))))
 
 
 def check_screen(sketch, out, log):
     """MAME が終わるときに <out>/snap に保存した画面に、プログラムの出力があり、CP/M に戻っていることを確かめる"""
     shots = glob.glob(os.path.join(glob.escape(out), "snap", "**", "*.png"), recursive=True)
     if len(shots) != 1:
-        raise Failure("MAME の画面が保存されていません\n" + tail(read_text(log)))
+        raise Failure("the screen of MAME was not saved\n" + tail(read_text(log)))
     error = screencheck.check_screen(shots[0], os.path.basename(sketch.path), read_text(sketch.expected))
     if error:
-        raise Failure("%s（%s）" % (error, shots[0]))
+        raise Failure("%s (%s)" % (error, shots[0]))
 
 
 def link_folder(source, link):
@@ -1460,7 +1491,7 @@ def check_patterns(output, patterns):
     for pattern in filter(None, patterns):
         m = re.compile(pattern, re.MULTILINE).search(output, pos)
         if not m:
-            raise Failure("GDB の出力に、あるべき行がありません：%s\n%s" % (pattern, tail(output)))
+            raise Failure("an expected line is missing in the output of GDB: %s\n%s" % (pattern, tail(output)))
         pos = m.end()
 
 
@@ -1468,10 +1499,10 @@ def scenario_no_breakpoint(s, sketch):
     """ブレークポイントなし：止まらずに終わって CP/M に戻る。停止で MAME が終わる"""
     stop = s.wait_stop(10)
     if stop:
-        return "ブレークポイントがないのに止まりました：%s" % (stop,)
+        return "stopped without a breakpoint: %s" % (stop,)
     stop = s.pause()
     if not stop or stop[3] is None or not 0xD000 <= stop[3] <= 0xFFFF:
-        return "プログラムが CP/M に戻っていません（一時停止した所 %s）" % (stop,)
+        return "the program did not return to CP/M (paused at %s)" % (stop,)
     return s.stop(False)
 
 
@@ -1479,11 +1510,11 @@ def scenario_tail_call(s, sketch):
     """末尾呼び出しの行（16 行）に置いたブレークポイントで、その行として止まる"""
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "HelloWorld.ino", 16):
-        return "HelloWorld.ino:16 で止まりません：%s" % (stop,)
+        return "did not stop at HelloWorld.ino:16: %s" % (stop,)
     # 止まった所が、16 行（関数の終わりで p_termcpm() を呼ぶ行）の命令であること：jp か call
     code = s.read_memory("$pc", 1)
     if code not in ("c3", "cd"):
-        return "HelloWorld.ino:16 で止まった所が、p_termcpm() を呼ぶ命令ではありません：%s" % code
+        return "stopped at HelloWorld.ino:16, but not at the instruction that calls p_termcpm(): %s" % code
     return s.stop(False)
 
 
@@ -1495,17 +1526,17 @@ def scenario_tab(s, sketch):
     グローバル変数と static 変数も調べる"""
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "tab-2.c", TAB_LINE):
-        return "tab-2.c:%d で止まりません：%s" % (TAB_LINE, stop)
+        return "did not stop at tab-2.c:%d: %s" % (TAB_LINE, stop)
     found = s.variables(os.path.join(sketch, "tab-2.c"))
     if found != ({"tab_count": "41 ')'"}, {"tab_calls": "0"}):
-        return "Global と Static の変数が違います：%s" % (found,)
+        return "wrong Global and Static variables: %s" % (found,)
     return s.stop(False)
 
 
 def scenario_breakpoint13(s, sketch):
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 13):
-        return "Debug.ino:13 で止まりません：%s" % (stop,)
+        return "did not stop at Debug.ino:13: %s" % (stop,)
     return s.stop(False)
 
 
@@ -1513,33 +1544,33 @@ def scenario_operations(s, sketch):
     """tests/cpm/Debug/Debug.ino で、IDE のデバッグ画面の操作を順に行う"""
     ino = os.path.join(sketch, "Debug.ino")
     expect = [
-        ("開始", lambda: s.wait_stop(60), ("breakpoint-hit", "Debug.ino", 19)),
-        ("ステップイン", lambda: s.step("exec-step"), ("end-stepping-range", "Debug.ino", 13)),
-        ("ステップオーバー", lambda: s.step("exec-next"), ("end-stepping-range", "Debug.ino", 14)),
-        ("ステップアウト", lambda: s.step("exec-finish"), ("function-finished", "Debug.ino", 19)),
+        ("start", lambda: s.wait_stop(60), ("breakpoint-hit", "Debug.ino", 19)),
+        ("step into", lambda: s.step("exec-step"), ("end-stepping-range", "Debug.ino", 13)),
+        ("step over", lambda: s.step("exec-next"), ("end-stepping-range", "Debug.ino", 14)),
+        ("step out", lambda: s.step("exec-finish"), ("function-finished", "Debug.ino", 19)),
     ]
     for name, action, want in expect:
         stop = action()
         if not stop or stop[:3] != want:
-            return "%s：%s で止まるべきが %s" % (name, want, stop)
-        if name == "開始":
+            return "%s: should stop at %s, but got %s" % (name, want, stop)
+        if name == "start":
             frames = s.frames()
             if frames[:2] != [("Debug.ino", 19), ("main.c", 14)]:
-                return "コールスタックが違います：%s" % frames
-        if name == "ステップイン":
+                return "wrong call stack: %s" % frames
+        if name == "step into":
             values = s.locals()
             if values.get("a") != "3" or values.get("b") != "4":
-                return "add() の変数が違います：%s" % values
+                return "wrong variables of add(): %s" % values
             # ウォッチ式、レジスタ（Registers）、メモリ
             watch = s.evaluate("a * 10 + b")
             if watch != "34":
-                return "ウォッチ式 a * 10 + b が 34 になるべきが %s" % watch
+                return "the watch expression a * 10 + b should be 34, but is %s" % watch
             registers = s.registers()
             if registers.get("pc") != stop[3]:
-                return "PC レジスタが、止まったアドレス 0x%x と違います：%s" % (stop[3], registers)
+                return "the PC register is different from the address of the stop, 0x%x: %s" % (stop[3], registers)
             memory = s.read_memory("&origin", 4)
             if memory != "03000400":
-                return "origin のメモリが 03000400 になるべきが %s" % memory
+                return "the memory of origin should be 03000400, but is %s" % memory
     # 停止中のブレークポイントの追加と削除、続行
     s.add_breakpoint(ino, 32)
     s.add_breakpoint(ino, 22)
@@ -1547,47 +1578,47 @@ def scenario_operations(s, sketch):
     s.cont()
     stop = s.wait_stop(30)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 32):
-        return "続行：Debug.ino:32 で止まるべきが %s" % (stop,)
+        return "continue: should stop at Debug.ino:32, but got %s" % (stop,)
     # 1 バイトの変数（d は A レジスタ）と、レジスタの組の変数（n は DE）
     values = s.locals()
     if values.get("d") != "67 'C'" or values.get("n") != "2":
-        return "next() の変数が違います：%s" % values
+        return "wrong variables of next(): %s" % values
     s.cont()
     stop = s.wait_stop(30)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 22):
-        return "続行：Debug.ino:22 で止まるべきが %s" % (stop,)
+        return "continue: should stop at Debug.ino:22, but got %s" % (stop,)
     # 変数の書き換え
     if s.evaluate("total") != "7":
-        return "total が 7 になるべきが %s" % s.evaluate("total")
+        return "total should be 7, but is %s" % s.evaluate("total")
     s.assign("total", "300")
     if s.evaluate("total") != "300":
-        return "書き換えた total が 300 になるべきが %s" % s.evaluate("total")
+        return "total should be 300 after the change, but is %s" % s.evaluate("total")
     # プログラムを終わらせ、実行中にブレークポイントを置いて再起動する
     s.delete_breakpoint(ino, 32)
     s.delete_breakpoint(ino, 22)
     s.cont()
     if s.wait_stop(3):
-        return "ブレークポイントがないのに止まりました"
+        return "stopped without a breakpoint"
     s.add_breakpoint_running(ino, 13)
     s.restart(running=True)
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 13):
-        return "再起動（実行中）：Debug.ino:13 で止まるべきが %s" % (stop,)
+        return "restart (running): should stop at Debug.ino:13, but got %s" % (stop,)
     # 条件付きのブレークポイント：条件が合わない 14 行では止まらず、合う 31 行で止まる
     s.add_breakpoint(ino, 14, "sum == 8")
     s.add_breakpoint(ino, 31, "n == 2")
     s.cont()
     stop = s.wait_stop(30)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 31):
-        return "続行：Debug.ino:31 で止まるべきが %s" % (stop,)
+        return "continue: should stop at Debug.ino:31, but got %s" % (stop,)
     # 別のブレークポイントで止まっているときの再起動。起動し直す途中に、そこで止まらないこと
     s.restart(running=False)
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 13):
-        return "再起動（停止中）：Debug.ino:13 で止まるべきが %s" % (stop,)
+        return "restart (paused): should stop at Debug.ino:13, but got %s" % (stop,)
     values = s.locals()
     if values.get("a") != "3" or values.get("b") != "4":
-        return "再起動後の add() の変数が違います：%s" % values
+        return "wrong variables of add() after the restart: %s" % values
     return s.stop(False)
 
 
@@ -1595,17 +1626,17 @@ def scenario_registers(s, sketch):
     """IDE の「Registers」に、すべてのレジスタの値が正しい名前で出る（tests/cpm/Registers/Registers.ino）"""
     stop = s.wait_stop(60)
     if not stop or stop[1] != "Registers.ino":
-        return "check() で止まりません：%s" % (stop,)
+        return "did not stop at check(): %s" % (stop,)
     found = s.registers()
     want = {"af'": 0x1112, "bc'": 0x2122, "de'": 0x3132, "hl'": 0x4142, "af": 0x5152, "bc": 0x6162, "de": 0x7172,
             "hl": 0x8182, "ix": 0x9192, "iy": 0xA1A2, "pc": stop[3]}
     wrong = {name: hex(found.get(name, -1)) for name, value in want.items() if found.get(name) != value}
     if wrong:
-        return "レジスタの値が違います：%s" % wrong
+        return "wrong register values: %s" % wrong
     # SP の指す所に、check() から戻る場所（pop ix、ret）のアドレスがある
     back = s.read_memory("*(unsigned int *)0x%x" % found["sp"], 3)
     if back != "dde1c9":
-        return "SP が違います：0x%x（戻る場所のコード %s）" % (found["sp"], back)
+        return "wrong SP: 0x%x (code at the return address: %s)" % (found["sp"], back)
     return s.stop(False)
 
 
@@ -1613,7 +1644,7 @@ def step_line(text):
     """tests/cpm/Step/Step.ino の行の番号"""
     lines = read_text(os.path.join(ROOT, "tests", "cpm", "Step", "Step.ino")).splitlines()
     if lines.count(text) != 1:
-        raise Failure("Step.ino に、1 行だけあるはずの行が %d 行あります：%s" % (lines.count(text), text))
+        raise Failure("Step.ino should have exactly one such line, but has %d: %s" % (lines.count(text), text))
     return lines.index(text) + 1
 
 
@@ -1656,7 +1687,7 @@ def step_state(s, depth, known):
     return " | ".join([" < ".join("%s:%s%d" % (func, "%s:" % name if name in STEP_HEADERS else "", line)
                                   for func, name, line in stack)]
                       + [step_values(s, frame) for frame in frames]
-                      + (["全体 " + "; ".join("%s=%s" % x for x in changed)] if changed else [])), len(stack)
+                      + (["globals " + "; ".join("%s=%s" % x for x in changed)] if changed else [])), len(stack)
 
 
 def same_state(got, want):
@@ -1677,7 +1708,7 @@ def only_hidden(got, want):
 
 def expected_steps(path):
     """steps.txt の、この OS での正解。Windows の SDCC は違う命令を作るので、止まる所が違う行には、印がある"""
-    mine, other = ("<Windows> ", "<Windows以外> ")[::1 if WINDOWS else -1]
+    mine, other = ("<Windows> ", "<not Windows> ")[::1 if WINDOWS else -1]
     return [l[len(mine):] if l.startswith(mine) else l for l in read_text(path).splitlines() if not l.startswith(("#", other))]
 
 
@@ -1695,7 +1726,7 @@ def scenario_steps(s, sketch):
             if stop[1] != "Step.ino" and stop[1] not in STEP_HEADERS:
                 stop = s.step("exec-finish")
                 if not stop or stop[0] != "function-finished":
-                    return "%d 回目の後、ステップアウトで戻りません：%s" % (len(got), stop)
+                    return "after stop %d, step out does not return: %s" % (len(got), stop)
                 continue
             state, depth = step_state(s, depth, known)
             got.append(state)
@@ -1703,7 +1734,7 @@ def scenario_steps(s, sketch):
             found += [t for t in s.types() if t not in found]
             if got[-1].startswith(last):
                 # 名前のない構造体の番号（struct __00000001）は、ヘッダーの構造体の数で変わる
-                got += [re.sub(r"\b__\d{8}\b", "__", "型 %s | %s" % (func, "; ".join("%s=%s" % t for t in found)))
+                got += [re.sub(r"\b__\d{8}\b", "__", "types %s | %s" % (func, "; ".join("%s=%s" % t for t in found)))
                         for func, found in types.items()]
                 break
             stop = s.step("exec-step")
@@ -1712,11 +1743,11 @@ def scenario_steps(s, sketch):
         with open(os.path.splitext(s.logf.name)[0] + "-steps.txt", "w", encoding="utf-8") as f:
             f.write("".join(l + "\n" for l in got))
     for i in range(max(len(wants), len(got))):
-        want, have = (l[i] if i < len(l) else "（なし）" for l in (wants, got))
+        want, have = (l[i] if i < len(l) else "(none)" for l in (wants, got))
         if not same_state(have, want):
-            (hidden if only_hidden(have, want) else wrong).append("  %d 回目：%s\n      （正しくは %s）" % (i + 1, have, want))
+            (hidden if only_hidden(have, want) else wrong).append("  stop %d: %s\n      (expected: %s)" % (i + 1, have, want))
     if wrong or hidden or not wants:
-        return "ステップ実行の結果が %d か所違います：\n%s\n値が見えるかどうかだけが違う所が %d か所あります：\n%s\n" % (
+        return "wrong results of stepping: %d\n%s\nonly the visibility of a value is different: %d\n%s\n" % (
             len(wrong), "\n".join(wrong[:200]), len(hidden), "\n".join(hidden[:200]))
     return s.stop(False)
 
@@ -1740,7 +1771,7 @@ def scenario_every_line(s, sketch):
             placed = s.add_breakpoint(ino, line)
             if placed != line:  # 文のない行。GDB は、次の文の行に置く
                 if any(line < first <= placed for first in heads):
-                    return "関数の外の %d 行のブレークポイントが、次の関数の中（%d 行）に置かれます" % (line, placed)
+                    return "the breakpoint at line %d, outside of a function, is set in the next function (line %d)" % (line, placed)
                 s.delete_breakpoint(ino, line)
                 del s.places[line]
         except debugcheck.DebugError as e:           # 次の文が、その行より後で始まる関数の中にあると、GDB は置かない
@@ -1757,15 +1788,15 @@ def scenario_every_line(s, sketch):
             s.cont()
             stop = s.wait_stop(30)
             if stop and stop[0] != "breakpoint-hit":
-                return "%d 回目の後、ブレークポイントで止まりません：%s" % (len(got), stop)
+                return "after stop %d, does not stop at a breakpoint: %s" % (len(got), stop)
     finally:
         # 違ったときに、breaks.txt と比べられるように残す
         with open(os.path.splitext(s.logf.name)[0] + "-breaks.txt", "w", encoding="utf-8") as f:
             f.write("".join(l + "\n" for l in got))
     if got != wants or not wants:
         at = next((i for i, (a, b) in enumerate(zip(got, wants)) if a != b), min(len(got), len(wants)))
-        return "%d 回目に止まった所が違います：%s\n      （正しくは %s）" % (
-            at + 1, " → ".join(got[max(at - 3, 0):at + 5]), " → ".join(wants[max(at - 3, 0):at + 5]))
+        return "wrong place of stop %d: %s\n      (expected: %s)" % (
+            at + 1, " -> ".join(got[max(at - 3, 0):at + 5]), " -> ".join(wants[max(at - 3, 0):at + 5]))
     return s.stop(False)
 
 
@@ -1778,11 +1809,11 @@ def scenario_over_out(s, sketch):
     stop = s.wait_stop(60)
     first = lines.index(stop[2]) if stop and stop[2] in lines else None
     if first is None:
-        return "setup() で止まりません：%s" % (stop,)
+        return "did not stop at setup(): %s" % (stop,)
     for line in lines[first + 1:]:
         stop = s.step("exec-next")
         if not stop or stop[:3] != ("end-stepping-range", "Step.ino", line):
-            return "ステップオーバー：Step.ino:%d で止まるべきが %s" % (line, stop)
+            return "step over: should stop at Step.ino:%d, but got %s" % (line, stop)
     s.delete_breakpoint(ino, SCENARIO_BREAKPOINTS["scenario_over_out"][0][1])
     # 関数の最後の文にブレークポイントを置き、起動し直す
     calls, name = {}, None
@@ -1810,7 +1841,7 @@ def scenario_over_out(s, sketch):
     def leave(stop):
         """関数の最後の文から、ステップアウトする。その文が呼び出す関数の中のブレークポイントで止まれば、先に、その関数から戻る"""
         if not stop or stop[:2] != ("breakpoint-hit", "Step.ino") or stop[2] not in ends:
-            return "関数の最後の文で止まりません（残りの回数 %s）：%s" % (times, stop)
+            return "did not stop at the last statement of a function (times left: %s): %s" % (times, stop)
         stack = s.stack()
         name, back = stack[0][0], s.addresses()[1]
         times[name] -= 1
@@ -1837,17 +1868,17 @@ def scenario_over_out(s, sketch):
             if call == line + 1 and (begin == call or path != "Step.ino" or not top < begin <= call):
                 line += 1
         if not stop or stop[:3] != ("function-finished", "Step.ino", line):
-            return "ステップアウト：%s から Step.ino:%d に戻るべきが %s" % (name, line, stop)
+            return "step out: should return from %s to Step.ino:%d, but got %s" % (name, line, stop)
         if not expanded and stop[3] != back:
-            return "ステップアウト：%s から 0x%x に戻るべきが %s" % (name, back, stop)
+            return "step out: should return from %s to 0x%x, but got %s" % (name, back, stop)
         # 戻った所の前に、呼び出しの命令（call nn・call cc,nn）があること。戻る所は、GDB が、この Core の表で求めている
         if not expanded and int(s.read_memory("0x%x" % (back - 3), 1), 16) not in [0xCD] + [0xC4 | n << 3 for n in range(8)]:
-            return "ステップアウト：%s から戻る 0x%x の前に、呼び出しの命令がありません" % (name, back)
+            return "step out: no call instruction before the return address from %s, 0x%x" % (name, back)
         if "return-value=" in s.stopped:
-            return "ステップアウトで、GDB が求められない戻り値を表示しています：%s" % s.stopped
+            return "step out: GDB shows a return value that it cannot know: %s" % s.stopped
         rest = [(caller, "Step.ino", line)] + stack[2:]
         if s.stack() != rest:
-            return "ステップアウトの後のコールスタック：%s になるべきが %s" % (rest, s.stack())
+            return "call stack after step out: should be %s, but is %s" % (rest, s.stack())
         return None
 
     while times:
@@ -1866,7 +1897,7 @@ def scenario_ide_exit(s, sketch):
     """IDE が急に終わると（デバッグを止めずに閉じたときや、異常終了）、MAME と、起動したスクリプトも終わる"""
     stop = s.wait_stop(60)
     if not stop or stop[:3] != ("breakpoint-hit", "Debug.ino", 19):
-        return "Debug.ino:19 で止まるべきが %s" % (stop,)
+        return "should stop at Debug.ino:19, but got %s" % (stop,)
     return s.kill_ide()
 
 
@@ -1874,7 +1905,7 @@ def scenario_running(s, sketch):
     """loop() が回り続けるスケッチで、一時停止と、実行中のブレークポイントの追加・削除"""
     ino = os.path.join(sketch, "HelloWorld.ino")
     if s.wait_stop(5):
-        return "ブレークポイントがないのに止まりました"
+        return "stopped without a breakpoint"
     # 遅い PC では、CP/M がまだスケッチを読み込んでいることがあるので、loop に入るまで繰り返す
     for _ in range(10):
         stop = s.pause()
@@ -1883,17 +1914,17 @@ def scenario_running(s, sketch):
         s.cont()
         time.sleep(5)
     if not stop or stop[1] not in ("HelloWorld.ino", "main.c"):
-        return "一時停止：loop の中で止まるべきが %s" % (stop,)
+        return "pause: should stop in loop, but got %s" % (stop,)
     s.cont()
     s.add_breakpoint_running(ino, 14)
     stop = s.wait_stop(20)
     if not stop or stop[:3] != ("breakpoint-hit", "HelloWorld.ino", 16):  # 中身が空なので、} の行になる
-        return "実行中に置いたブレークポイント：HelloWorld.ino:16 で止まるべきが %s" % (stop,)
+        return "breakpoint set while running: should stop at HelloWorld.ino:16, but got %s" % (stop,)
     s.delete_breakpoint(ino, 14)
     s.cont()
     stop = s.wait_stop(5)
     if stop:
-        return "ブレークポイントを消したのに止まりました：%s" % (stop,)
+        return "stopped after the breakpoint was deleted: %s" % (stop,)
     return s.stop(True)
 
 
@@ -1926,15 +1957,15 @@ def scenario_again(s, sketch):
     try:
         stop = s.wait_stop(60)
         if not stop or stop[:3] != at19:
-            return "開始：Debug.ino:19 で止まるべきが %s" % (stop,)
+            return "start: should stop at Debug.ino:19, but got %s" % (stop,)
         # デバッグ中の開始：新しいほうだけが正常に終わり、前のデバッグは続けられる
         ended = ("exited-normally", None, None)
         stops = start_together([another(), another()])
         if stops != [ended, ended]:
-            return "デバッグ中の開始：新しいデバッグが正常に終わるべきが %s" % stops
+            return "start while debugging: the new sessions should end normally, but got %s" % stops
         stop = s.step("exec-step")
         if not stop or stop[:3] != at13:
-            return "デバッグ中の開始の後のステップイン：Debug.ino:13 で止まるべきが %s" % (stop,)
+            return "step into after the start while debugging: should stop at Debug.ino:13, but got %s" % (stop,)
         # 停止の直後の、続けて 3 回の開始：1 つだけが MAME につながる
         error = s.stop(False)
         if error:
@@ -1942,7 +1973,7 @@ def scenario_again(s, sketch):
         three = [another() for _ in range(3)]
         stops = start_together(three)
         if sorted(stops, key=str) != sorted([at19, ended, ended], key=str):
-            return "続けて 3 回の開始：1 つだけが Debug.ino:19 で止まるべきが %s" % stops
+            return "3 starts in a row: only one should stop at Debug.ino:19, but got %s" % stops
         first = three[stops.index(at19)]
         # 起動の途中の、続けて 3 回の開始：最後のものだけが MAME につながる
         error = first.stop(False)
@@ -1951,11 +1982,11 @@ def scenario_again(s, sketch):
         three = [another(s.slow_env) for _ in range(3)]
         stops = start_together(three, 2)
         if stops != [ended, ended, at19]:
-            return "起動の途中の開始：最後のものだけが Debug.ino:19 で止まるべきが %s" % stops
+            return "starts during the startup: only the last one should stop at Debug.ino:19, but got %s" % stops
         first = three[2]
         stop = first.step("exec-step")
         if not stop or stop[:3] != at13:
-            return "起動の途中の開始の後のステップイン：Debug.ino:13 で止まるべきが %s" % (stop,)
+            return "step into after the starts during the startup: should stop at Debug.ino:13, but got %s" % (stop,)
         # プログラムが変わった後の開始：新しいプログラムで始まり、一時停止中の前のデバッグは自分で終わる
         com = next(f for f in s.conf["configFiles"] if f.endswith(".com"))
         with open(com, "rb") as f:
@@ -1969,26 +2000,26 @@ def scenario_again(s, sketch):
             with open(com, "wb") as f:
                 f.write(program)
         if stops != [at19]:
-            return "プログラムが変わった後の開始：Debug.ino:19 で止まるべきが %s" % stops
+            return "start after the program changed: should stop at Debug.ino:19, but got %s" % stops
         stop = first.wait_stop(10)
         if not stop or stop[:3] != ended:
-            return "プログラムが変わった後の開始：前のデバッグが正常に終わるべきが %s" % (stop,)
+            return "start after the program changed: the previous session should end normally, but got %s" % (stop,)
         # MAME が終わると（ウィンドウを閉じるなど）、一時停止中でも実行中でも、デバッグも正常に終わる
         new.kill_mame()
         stop = new.wait_stop(10)
         if not stop or stop[:3] != ended:
-            return "一時停止中に MAME が終わったとき：デバッグが正常に終わるべきが %s" % (stop,)
+            return "MAME ended while paused: the session should end normally, but got %s" % (stop,)
         running = another()
         error = running.start()
         if error:
             return error
         stop = running.wait_stop(8)
         if stop:
-            return "ブレークポイントがないのに止まりました：%s" % (stop,)
+            return "stopped without a breakpoint: %s" % (stop,)
         running.kill_mame()
         stop = running.wait_stop(10)
         if not stop or stop[:3] != ended:
-            return "実行中に MAME が終わったとき：デバッグが正常に終わるべきが %s" % (stop,)
+            return "MAME ended while running: the session should end normally, but got %s" % (stop,)
         return None
     finally:
         for x in others:
@@ -2029,73 +2060,73 @@ def all_items(t):
     """確かめる項目：(名前, 使うスケッチか None, 確かめる関数) の一覧"""
     s = sketches(t.work)
     run = [x for x in s.values() if LINUX or x.name in EVERY_OS]     # LINUX の項目は、OS によって変わらない
-    items = [("ビルドの失敗/" + os.path.basename(p), None, functools.partial(t.check_build_error, p))
+    items = [("build-error/" + os.path.basename(p), None, functools.partial(t.check_build_error, p))
              for p in sorted(glob.glob(os.path.join(ROOT, "tests", "compile-error", "*")))]
-    items += [("ビルドの設定/警告", None, t.check_warnings),
-              ("ビルドの設定/オプション", None, t.check_flags),
-              ("ビルドの設定/変数の大きさ", s["Memory"], t.check_memory),
-              ("ビルドの設定/再ビルド", s["Assembly"], t.check_rebuild),
-              ("ビルドの設定/2進数の定数", None, t.check_binary),
-              ("ビルドの設定/アセンブリから使うライブラリ", None, t.check_assembly_library),
-              ("ビルドの設定/コンパイル済みのライブラリ", None, t.check_precompiled)]
+    items += [("build-options/warnings", None, t.check_warnings),
+              ("build-options/flags", None, t.check_flags),
+              ("build-options/variable-size", s["Memory"], t.check_memory),
+              ("build-options/rebuild", s["Assembly"], t.check_rebuild),
+              ("build-options/binary-constants", None, t.check_binary),
+              ("build-options/library-for-assembly", None, t.check_assembly_library),
+              ("build-options/precompiled-library", None, t.check_precompiled)]
     if LINUX:
-        items.append(("標準ライブラリ", s["StdLib"], t.check_standard_library))
-    items.append(("エクスポート", s["CPM/examples/HelloWorld"], t.check_export))
-    items.append(("古いデバッグ情報", s["CPM/examples/HelloWorld"], t.check_old_elf))
-    items.append(("スケッチ例", None, t.check_library_examples))
-    items.append(("ROMフォルダ", None, t.check_rom_folder))
-    items += [("実行/" + x.name, x, t.check_run) for x in run]
-    items += [("書き込み/" + x.name, x, t.check_upload) for x in s.values()
+        items.append(("standard-library", s["StdLib"], t.check_standard_library))
+    items.append(("export", s["CPM/examples/HelloWorld"], t.check_export))
+    items.append(("old-debug-files", s["CPM/examples/HelloWorld"], t.check_old_elf))
+    items.append(("library-examples", None, t.check_library_examples))
+    items.append(("rom-folder", None, t.check_rom_folder))
+    items += [("run/" + x.name, x, t.check_run) for x in run]
+    items += [("upload/" + x.name, x, t.check_upload) for x in s.values()
               if "/examples/" in x.name or x.name == "multi_file-1"]
-    items.append(("書き込み/MAME内蔵デバッガ", s["CPM/examples/HelloWorld"],
+    items.append(("upload/mame-debugger", s["CPM/examples/HelloWorld"],
                   functools.partial(t.check_upload, debugger=True)))
-    items.append(("設定/platform.local.txt", s["CPM/examples/HelloWorld"], t.check_platform_local))
-    items.append(("設定/run-cpm", s["CPM/examples/HelloWorld"], t.check_run_cpm))
-    items.append(("設定/メニュー", s["CPM/examples/HelloWorld"], t.check_menu))
-    items.append(("設定/利用者の設定", s["CPM/examples/HelloWorld"], t.check_user_settings))
+    items.append(("settings/platform.local.txt", s["CPM/examples/HelloWorld"], t.check_platform_local))
+    items.append(("settings/run-cpm", s["CPM/examples/HelloWorld"], t.check_run_cpm))
+    items.append(("settings/menu", s["CPM/examples/HelloWorld"], t.check_menu))
+    items.append(("settings/user-settings", s["CPM/examples/HelloWorld"], t.check_user_settings))
     if not WINDOWS:     # README.md の Windows の手順では、make を使わない
-        items.append(("設定/make", None, t.check_make))
-        items.append(("設定/配置", None, t.check_deploy))
+        items.append(("settings/make", None, t.check_make))
+        items.append(("settings/deploy", None, t.check_deploy))
     # Windows の SDCC は、Linux・macOS のものと違う命令を作るので、いちばん行の多いスケッチの行と変数も確かめる
-    items += [("行の対応/" + x.name, x, t.check_lines) for x in s.values()
+    items += [("lines/" + x.name, x, t.check_lines) for x in s.values()
               if LINUX or x.name == "multi_file-1" or WINDOWS and x.name == "Step"]
-    items += [("デバッグ/" + x.name, x, t.check_gdb_commands) for x in s.values()
+    items += [("debug/" + x.name, x, t.check_gdb_commands) for x in s.values()
               if os.path.exists(os.path.join(x.path, "gdb.txt")) and (LINUX or x.name == "Debug")]
-    items.append(("デバッグ/コマンドライン", s["Debug"], t.check_command_line))
+    items.append(("debug/command-line", s["Debug"], t.check_command_line))
     scenarios = [
-        ("ブレークポイントなし", "CPM/examples/HelloWorld", scenario_no_breakpoint, 0),
-        ("末尾呼び出しの行", "CPM/examples/HelloWorld", scenario_tail_call, 0),
-        ("操作", "Debug", scenario_operations, 0),
-        ("全部の行のブレークポイント", "Step", scenario_every_line, 0),
-        ("ステップオーバーとステップアウト", "Step", scenario_over_out, 0),
-        ("スケッチの.cファイル", "multi_file-1", scenario_tab, 0),
-        ("レジスタ", "Registers", scenario_registers, 0),
+        ("no-breakpoint", "CPM/examples/HelloWorld", scenario_no_breakpoint, 0),
+        ("tail-call", "CPM/examples/HelloWorld", scenario_tail_call, 0),
+        ("operations", "Debug", scenario_operations, 0),
+        ("every-line", "Step", scenario_every_line, 0),
+        ("step-over-and-out", "Step", scenario_over_out, 0),
+        ("sketch-c-file", "multi_file-1", scenario_tab, 0),
+        ("registers", "Registers", scenario_registers, 0),
     ] if LINUX else []
     if LINUX or WINDOWS:
-        scenarios.append(("1行ずつ", "Step", scenario_steps, 0))
+        scenarios.append(("step-by-step", "Step", scenario_steps, 0))
     scenarios += [
-        ("一時停止と実行中の操作", "HelloWorld", scenario_running, 0),
-        ("連打とデバッグ中の開始", "Debug", scenario_again, 0),
-        ("MAMEの起動が遅いとき", "Debug", scenario_breakpoint13, SLOW_START),
+        ("pause-and-running", "HelloWorld", scenario_running, 0),
+        ("repeated-start", "Debug", scenario_again, 0),
+        ("slow-mame", "Debug", scenario_breakpoint13, SLOW_START),
     ]
     for name, sketch, scenario, slow in scenarios:
-        items.append(("デバッグ/" + name, s[sketch], functools.partial(t.check_debug, scenario=scenario, slow=slow)))
-    items.append(("デバッグ/IDEが終わったとき", s["Debug"],
+        items.append(("debug/" + name, s[sketch], functools.partial(t.check_debug, scenario=scenario, slow=slow)))
+    items.append(("debug/ide-exit", s["Debug"],
                   functools.partial(t.check_debug, scenario=scenario_ide_exit, launcher=LAUNCHER)))
-    items.append(("取得の失敗/ツール", None, t.check_fetch_tools))
-    items.append(("取得の失敗/ROM", None, t.check_fetch_rom))
-    items.append(("取得の失敗/ビルドと書き込み", s["CPM/examples/HelloWorld"], t.check_fetch_build))
+    items.append(("fetch-error/tools", None, t.check_fetch_tools))
+    items.append(("fetch-error/rom", None, t.check_fetch_rom))
+    items.append(("fetch-error/build-and-upload", s["CPM/examples/HelloWorld"], t.check_fetch_build))
     used = [i[1] for i in items]
-    return [("ビルド/" + x.name, x, t.check_build) for x in s.values() if x in used] + items
+    return [("build/" + x.name, x, t.check_build) for x in s.values() if x in used] + items
 
 
 def select(items, names):
     """名前か、名前の / より後が names にある項目と、それに使うスケッチのビルド"""
     unknown = [n for n in names if not any(n in (i[0], i[0].split("/", 1)[-1]) for i in items)]
     if unknown:
-        raise Failure("ない項目です：%s\n項目：\n%s" % (" ".join(unknown), "".join("  %s\n" % i[0] for i in items)))
+        raise Failure("no such item: %s\nitems:\n%s" % (" ".join(unknown), "".join("  %s\n" % i[0] for i in items)))
     chosen = [i for i in items if not names or i[0] in names or i[0].split("/", 1)[-1] in names]
-    builds = ["ビルド/" + i[1].name for i in chosen if i[1]]
+    builds = ["build/" + i[1].name for i in chosen if i[1]]
     return [i for i in items if i in chosen or i[0] in builds]
 
 
@@ -2139,7 +2170,7 @@ def run_items(items):
         try:
             if sketch is None:
                 check()
-            elif sketch.error and not name.startswith("ビルド/"):
+            elif sketch.error and not name.startswith("build/"):
                 raise Failure(sketch.error)
             else:
                 check(sketch)
@@ -2147,7 +2178,7 @@ def run_items(items):
             error = str(e)
         except Exception:
             error = traceback.format_exc()
-        print("[%d/%d] %s: %s（%.1f 秒）%s" % (i, len(items), "FAIL" if error else "PASS", name,
+        print("[%d/%d] %s: %s (%.1f s)%s" % (i, len(items), "FAIL" if error else "PASS", name,
                                             time.monotonic() - started,
                                             "\n" + error.rstrip() if error else ""), flush=True)
         if error:
@@ -2180,13 +2211,13 @@ def main(argv):
     try:
         failed = run_items(chosen)
     except KeyboardInterrupt:
-        print("中断しました", file=sys.stderr)
+        print("interrupted", file=sys.stderr)
         return 130
 
     print()
     print("passed: %d, failed: %d" % (len(chosen) - len(failed), len(failed)))
     if len(chosen) < len(items):
-        print("指定した項目だけを確かめました（指定していない項目：%d）" % (len(items) - len(chosen)))
+        print("checked only the specified items (not checked: %d)" % (len(items) - len(chosen)))
     if failed:
         print("failed:\n" + "".join("  %s\n" % n for n in failed), end="")
         return 1

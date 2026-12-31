@@ -46,11 +46,24 @@ if (-not $port -or -not $com -or -not $tools) {
     exit 1
 }
 
+# Windows without Python has a python.exe that only shows how to install it from Microsoft Store and fails
+function Test-Python {
+    $found = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) { return $false }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $found.Path, '--version'
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    try { $p = [System.Diagnostics.Process]::Start($psi) } catch { return $false }
+    $p.WaitForExit()
+    return $p.ExitCode -eq 0
+}
+
 # The same order as run-cpm.ps1
 if (-not $python) {
     if ($env:Z80CORE_PYTHON) { $python = @($env:Z80CORE_PYTHON) }
     elseif ($defaultPython) { $python = @($defaultPython) }
-    elseif (Get-Command python -ErrorAction SilentlyContinue) { $python = @('python') }
+    elseif (Test-Python) { $python = @('python') }
     else { $python = @('py', '-3') }
 }
 
@@ -66,6 +79,11 @@ $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $list[0]
 $psi.UseShellExecute = $false
 $psi.Arguments = ($list[1..($list.Length - 1)] | ForEach-Object { Quote $_ }) -join ' '
-$p = [System.Diagnostics.Process]::Start($psi)
+try {
+    $p = [System.Diagnostics.Process]::Start($psi)
+} catch {
+    [Console]::Error.WriteLine("mame-gdbserver: Python 3 not found (install Python 3 and add it to PATH, or set tools.mame.python in platform.local.txt or the environment variable Z80CORE_PYTHON)")
+    exit 1
+}
 $p.WaitForExit()
 exit $p.ExitCode
