@@ -259,12 +259,13 @@ def logging_program(work, name, program):
     return script
 
 
-def store_python(folder):
-    """Python のない Windows と同じ PATH を返す：Microsoft Store を案内して失敗するだけの python.exe があり、py はない"""
-    os.makedirs(folder)
+def store_python(folder, py=False):
+    """python が使えない Windows と同じ PATH を返す：Microsoft Store を案内して失敗するだけの python.exe がある。
+    py（Python を公式のインストーラーで入れると使える）は、py=True のときだけ残す"""
+    os.makedirs(folder, exist_ok=True)
     shutil.copy(shutil.which("where"), os.path.join(folder, "python.exe"))      # 必ず失敗するプログラム
     return os.pathsep.join([folder] + [name for name in os.environ["PATH"].split(os.pathsep)
-                                       if not os.path.exists(os.path.join(name, "py.exe"))])
+                                       if py or not os.path.exists(os.path.join(name, "py.exe"))])
 
 
 def read_hex(path):
@@ -1348,20 +1349,21 @@ class Tester:
         conf = self.debug_info(sketch)
         server = [conf["serverpath"]] + debugcheck.server_arguments(conf, debugcheck.free_port(), out)
         none = os.path.join(out, "none")
-        cases = [("mame", command + [com], {"Z80CORE_MAME": none}), ("python", command + [com], {"Z80CORE_PYTHON": none}),
-                 ("python", server, {"Z80CORE_PYTHON": none})]
+        cases = [("mame", "no MAME", {"Z80CORE_MAME": none}), ("python", "no Python 3", {"Z80CORE_PYTHON": none})]
         if WINDOWS:
-            store = {"PATH": store_python(os.path.join(out, "store")), "Z80CORE_PYTHON": ""}
-            cases += [("python", command + [com], store), ("python", server, store)]
-        for tool, start, missing in cases:
+            store = os.path.join(out, "store")
+            cases += [("python", "only python.exe of Microsoft Store", {"PATH": store_python(store), "Z80CORE_PYTHON": ""}),
+                      # py で Python 3 を使えるので、足りないのは MAME だけ
+                      ("mame", "py and no MAME", {"PATH": store_python(store, py=True), "Z80CORE_PYTHON": "", "Z80CORE_MAME": none})]
+        for tool, case, missing, start in [(*case, start) for case in cases for start in (command + [com], server)]:
             r = subprocess.run(start, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                cwd=out, env=dict(env, **missing), timeout=120)
             output = r.stdout.decode("utf-8", "replace")
             # cortex-debug は、サーバーの終了コードを見ない
             if start is not server and r.returncode == 0 or "not found" not in output \
                     or "Z80CORE_" + tool.upper() not in output or "tools.mame." + tool not in output:
-                raise Failure("without %s (%s), should show how to specify it and fail (%d)\n%s"
-                              % (tool, missing, r.returncode, tail(output)))
+                raise Failure("%s, %s: should show how to specify %s and fail (%d)\n%s"
+                              % ("debug server" if start is server else "run-cpm", case, tool, r.returncode, tail(output)))
 
     # --- デバッグ -------------------------------------------------------------
 

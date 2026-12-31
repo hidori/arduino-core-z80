@@ -266,7 +266,7 @@ async function verify() {
 /** 「書き込み」：MAME のウィンドウが開いてプログラムが動き、画面に expected.txt の内容が出る */
 async function upload(name) {
   const snapshots = path.join(out, 'upload-' + name);
-  fs.writeFileSync(path.join(ini, 'mame.ini'), `seconds_to_run 25\nsnapshot_directory "${snapshots}"\n`);
+  fs.writeFileSync(path.join(ini, 'mame.ini'), `seconds_to_run 15\nsnapshot_directory "${snapshots}"\n`);
   await page.locator('#arduino-upload-sketch--toolbar').click();
   await until('MAME starts', async () => mames().length === 1, 120000)
     .catch(async e => { throw new Error(e.message + '\n' + (await output()).slice(-1500)); });

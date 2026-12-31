@@ -70,7 +70,11 @@ if (-not $python) {
 # run-cpm.ps1 runs in a new PowerShell process with -ExecutionPolicy Bypass, like run-cpm.bat.
 # The new processes share the output of this process.
 # If cortex-debug kills cmd.exe, mame-gdbserver.py notices it (--parent) and ends MAME.
-function Quote([string]$s) { '"' + ($s -replace '(\\+)$', '$1$1') + '"' }
+# Quote only what needs it: py.exe does not take "-3" in quotes as its option, and passes it to Python.
+function Quote([string]$s) {
+    if ($s -and $s -notmatch '\s') { return $s }
+    '"' + ($s -replace '(\\+)$', '$1$1') + '"'
+}
 $list = $python + @((Join-Path $tools 'mame-gdbserver.py'), "--parent=$PID", $port, $com,
     (Get-Process -Id $PID).Path, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'run-cpm.ps1')) +
     $opts + @($com)
