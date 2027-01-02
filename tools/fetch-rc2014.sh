@@ -21,6 +21,8 @@
 # <ROM ディレクトリ>/rc2014pro/24886009.bin と cpm22-systrack.bin を作る
 # （ROM は MAME の既定のレイアウト。ファイル名と SHA1 は MAME の rc2014 ドライバの定義に合わせる）。
 # 取得するファイルは、公式リポジトリのコミットを固定し、SHA1 で確かめる。
+#
+# 必要なもの：curl、unzip
 
 set -eu
 
@@ -81,6 +83,15 @@ if check $rom_sha1 "$rom" && check $systrack_sha1 "$systrack"; then
 	exit 0
 fi
 
+# 足りないコマンドは、取得を始める前に知らせる。unzip は、システムトラックを取り出すときだけ使う
+missing=
+command -v curl >/dev/null 2>&1 || missing=" curl"
+check $systrack_sha1 "$systrack" || command -v unzip >/dev/null 2>&1 || missing="$missing unzip"
+[ -z "$missing" ] || {
+	echo "error: command not found:$missing (install with the package manager of your OS, and try again; on Ubuntu and Debian: sudo apt install$missing)" >&2
+	exit 1
+}
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$dest_dir"
@@ -102,6 +113,7 @@ if ! check $systrack_sha1 "$systrack"; then
 		exit 1
 	}
 	# CF イメージ（約 124 MB）は展開せず、先頭のシステムトラックだけを取り出す。
+	# head が先に終わると unzip は失敗するので、unzip の終了コードは使わず、中身を SHA1 で確かめる。
 	{ unzip -p "$tmp/img.zip" || :; } | head -c $systrack_size >"$tmp/systrack.bin"
 	check $systrack_sha1 "$tmp/systrack.bin" || {
 		echo "error: SHA1 mismatch: CP/M system track" >&2

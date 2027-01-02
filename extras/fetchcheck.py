@@ -8,6 +8,8 @@ Core の複製の取得先を、手元のサーバーに変えて実行する。
 - 途中のファイルや、中身の違うファイルを残さない。前に取得したツールは、そのまま使える
 - サーバーが混んでいるとき（503）は、やり直す
 - 次に実行したときに、足りないものだけを取得する
+- 取得に使うコマンド（curl、unzip、tar）がなければ、何も取得せずに、その名前と入れ方を表示する。使わないときは、
+  なくても成功する（macOS・Linux だけ。Windows のスクリプトは、どれも使わない）
 
 test-cpm.py から使う。エラーは文字列で返す（None なら合格）。
 """
@@ -100,6 +102,25 @@ def run(tools, name, args, env, timeout=120):
     return r.returncode, r.stdout.decode("utf-8", "replace")
 
 
+def without(env, work, *names):
+    """names のコマンドだけがない PATH にした環境変数を返す。
+    それがあるフォルダの代わりに、ほかのコマンドへのリンクだけを置いたフォルダ（work に作る）を使う"""
+    paths = env["PATH"].split(os.pathsep)
+    for i, path in enumerate(paths):
+        if any(os.path.lexists(os.path.join(path, name)) for name in names):
+            paths[i] = os.path.join(work, "without-" + "-".join(names), str(i))
+            if not os.path.isdir(paths[i]):
+                os.makedirs(paths[i])
+                for name in set(os.listdir(path)) - set(names):
+                    os.symlink(os.path.join(os.path.abspath(path), name), os.path.join(paths[i], name))
+    return dict(env, PATH=os.pathsep.join(paths))
+
+
+def not_found(*names):
+    """names のコマンドがないときに表示する内容（正規表現）。ほかの表示（download: など）より前に出す"""
+    return r"\Aerror: command not found: %s \(.*apt install %s\b" % ((" ".join(names),) * 2)
+
+
 def files_in(folder):
     return sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs)
 
@@ -119,15 +140,29 @@ def check_tools(source, work, env):
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     with open(path, "w", newline="") as f:
                         f.write(text)
-            for server.mode, (message, _) in MESSAGES.items():
-                code, output = run(tools, "fetch-tools", ["gdb"], env)
+            cases = [(mode, mode, message, env) for mode, (message, _) in MESSAGES.items()]
+            if not WINDOWS:
+                cases += [("without " + name, "missing", not_found(name), without(env, work, name)) for name in ("curl", "tar")]
+            for what, server.mode, message, settings in cases:
+                code, output = run(tools, "fetch-tools", ["gdb"], settings)
                 if code == 0 or not re.search(message, output):
-                    return "%s: should show the reason and fail, but the exit code is %d:\n%s" % (server.mode, code, output)
+                    return "%s: should show the reason and fail, but the exit code is %d:\n%s" % (what, code, output)
                 if sorted(os.listdir(tools)) != sorted(before):
-                    return "%s: partial files are left: %s" % (server.mode, set(os.listdir(tools)) ^ set(before))
+                    return "%s: partial files are left: %s" % (what, set(os.listdir(tools)) ^ set(before))
                 if deps and files_in(os.path.join(tools, "deps")) != sorted(os.path.normpath(n) for n in old):
                     return "%s: the tools downloaded before have changed: %s" % (
-                        server.mode, files_in(os.path.join(tools, "deps")))
+                        what, files_in(os.path.join(tools, "deps")))
+        if not WINDOWS:
+            # 取得済みなら、コマンドがなくても成功する
+            platform = "macos-arm64" if sys.platform == "darwin" else "linux-x86_64"
+            with open(os.path.join(tools, "tools.txt"), encoding="utf-8") as f:
+                rows = [line for line in f if line.startswith(platform + " ") and "gdb" in line.split()[1].split(",")]
+            for name, text in (("tools", "gdb\n"), ("packages", "".join(rows))):
+                with open(os.path.join(tools, "deps", name), "w") as f:
+                    f.write(text)
+            code, output = run(tools, "fetch-tools", ["gdb"], without(env, work, "curl", "tar"))
+            if code != 0 or output:
+                return "already downloaded, without curl and tar: the exit code is %d:\n%s" % (code, output)
         return None
     finally:
         server.close()
@@ -169,8 +204,8 @@ def check_rom(source, work, env, rom_dir):
             os.chmod(f.name, 0o755)
             env["PATH"] = programs + os.pathsep + env["PATH"]
 
-        def fetch(want):
-            code, output = run(tools, "fetch-rc2014", [dest], env)
+        def fetch(want, settings=env):
+            code, output = run(tools, "fetch-rc2014", [dest], settings)
             found = files_in(dest)
             if found != sorted(os.path.join("rc2014pro", name) for name in want):
                 return code, output, "wrong files: %s\n%s" % (found, output)
@@ -182,6 +217,7 @@ def check_rom(source, work, env, rom_dir):
                 return code, output, "partial files are left: %s" % os.listdir(tmp)
             return code, output, None
 
+        zip_name = "CPM%20Inc%20Transient%20Apps%20SIO2.img.zip"
         for files, want in (({}, []), ({"24886009.BIN": real[ROM]}, [ROM])):
             server.files = files
             for server.mode, (_, message) in MESSAGES.items():
@@ -190,17 +226,31 @@ def check_rom(source, work, env, rom_dir):
                     return "%s: %s" % (server.mode, error)
                 if code == 0 or not re.search(message, output):
                     return "%s: should show the reason and fail, but the exit code is %d:\n%s" % (server.mode, code, output)
+            # サーバーには、すべてのファイルがある
+            server.files = {"24886009.BIN": real[ROM], zip_name: image}
+            for names in () if WINDOWS else (("unzip",), ("curl",), ("curl", "unzip")):
+                code, output, error = fetch(want, without(env, work, *names))
+                if error:
+                    return "without %s: %s" % (" ".join(names), error)
+                if code == 0 or not re.search(not_found(*names), output):
+                    return "without %s: should show the reason and fail, but the exit code is %d:\n%s" % (
+                        " ".join(names), code, output)
         # 残りの 1 つだけを取得する。サーバーが混んでいれば、やり直す
-        server.files["CPM%20Inc%20Transient%20Apps%20SIO2.img.zip"] = image
         server.busy, server.requests = 1, []
         code, output, error = fetch([ROM, SYSTRACK])
-        if error or code != 0 or server.requests != ["CPM%20Inc%20Transient%20Apps%20SIO2.img.zip"] * 2:
+        if error or code != 0 or server.requests != [zip_name] * 2:
             return "retry: %s (exit code %d, requests %s)\n%s" % (error, code, server.requests, output)
-        # 取得済みなら、何も要求しない
+        # 取得済みなら、何も要求しない。コマンドがなくても成功する
         server.requests = []
-        code, output, error = fetch([ROM, SYSTRACK])
+        code, output, error = fetch([ROM, SYSTRACK], env if WINDOWS else without(env, work, "curl", "unzip"))
         if error or code != 0 or server.requests:
             return "already downloaded: %s (exit code %d, requests %s)\n%s" % (error, code, server.requests, output)
+        if not WINDOWS:
+            # ROM だけを取得するときは、unzip がなくても成功する
+            os.remove(os.path.join(dest, "rc2014pro", ROM))
+            code, output, error = fetch([ROM, SYSTRACK], without(env, work, "unzip"))
+            if error or code != 0:
+                return "only the ROM, without unzip: %s (exit code %d)\n%s" % (error, code, output)
         return None
     finally:
         server.close()

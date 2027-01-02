@@ -69,6 +69,13 @@ if [ "$tools" = "$installed" ] && [ "$rows" = "$(cat "$deps/packages" 2>/dev/nul
 	exit 0
 fi
 
+# 足りないコマンドは、ダウンロードを始める前に知らせる
+missing=
+for command in curl tar; do
+	command -v "$command" >/dev/null 2>&1 || missing="$missing $command"
+done
+[ -z "$missing" ] || die "command not found:$missing (install with the package manager of your OS, and try again; on Ubuntu and Debian: sudo apt install$missing)"
+
 tmp=$(mktemp -d "$dir/tmp-XXXXXX")
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM

@@ -459,6 +459,14 @@ Arduino IDE は、起動したときに Core を読み込む。IDE を開いた�
 
 ### Linux / macOS
 
+`git`、`make`、`curl`、`unzip`、`tar` コマンドを使う。
+
+- Ubuntu・Debian では、次のコマンドでインストールする（`tar` は最初から入っている）。ほかの Linux では、その OS のパッケージ管理のコマンドで、足りないものをインストールする。
+  ```sh
+  sudo apt install git make curl unzip
+  ```
+- macOS では、`git` と `make` は Xcode の Command Line Tools に入っている（`xcode-select --install` でインストールする）。ほかは最初から入っている。
+
 スケッチブックフォルダが `~/Arduino` の場合の例：
 
 ```sh
