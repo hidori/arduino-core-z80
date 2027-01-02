@@ -113,8 +113,10 @@ jobs:
         if: steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: node extras/test-ide.js --ide "$env:IDE" --files files --work "$env:RUNNER_TEMP/ide-test"
-      # WSL 2 から make deploy で入れた Core。ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC と MAME、最初の
-      # ビルドでの GDB の取得）で結果が変わる項目だけを、IDE の画面で確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
+      # WSL 2 から make deploy で入れた Core。何も入れていない WSL で、README.md の「リポジトリの Core を使う」のとおりに、
+      # 必要なコマンドのインストールから、IDE の画面での検証・書き込み・デバッグまでを、利用者と同じ順番で行う。IDE の画面では、
+      # ボードマネージャで入れたときと違う所（置き場所、PATH の SDCC と MAME、最初のビルドでの GDB の取得）で結果が変わる項目
+      # だけを確かめる。「ドキュメント」と、スケッチブックは、日本語名にする
       - name: Set up WSL 2
         id: wsl
         if: (!cancelled()) && steps.cpu.outputs.tested == 'true' && runner.os == 'Windows'
@@ -129,27 +131,49 @@ jobs:
           New-Item -ItemType Directory "$env:USERPROFILE\OneDrive\ドキュメント" | Out-Null
           wsl --set-default-version 2
           wsl --install Ubuntu-24.04 --no-launch --version 2
-          wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -q && apt-get install -yq make && useradd -m tester"
+          wsl -d Ubuntu-24.04 -u root -- bash -c "useradd -m tester && echo 'tester ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/tester"
           wsl -d Ubuntu-24.04 -u tester --cd $env:GITHUB_WORKSPACE -- cp -r . /home/tester/repository
           Copy-Item -Recurse tools "$env:RUNNER_TEMP\tools"
           & "$env:RUNNER_TEMP\tools\fetch-tools.bat" sdcc mame
-      - name: Test the Core copied by make deploy
+      # README.md の「Linux / macOS」のコマンドを、書いてあるとおりに実行する
+      - name: Install the commands and run make tools in WSL 2
+        id: tools
         if: (!cancelled()) && steps.wsl.outcome == 'success'
         shell: pwsh
         env:
           WSL_UTF8: "1"
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          function Linux($command) { wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository --exec bash -c $command }
+          Linux "! command -v make && ! command -v unzip"
+          Linux "grep '^ *sudo apt ' README.md | tee ~/install.sh && (yes | sh -e ~/install.sh)"
+          Linux "make tools"
+      - name: Test the Core copied by make deploy
+        if: (!cancelled()) && steps.tools.outcome == 'success'
+        shell: pwsh
+        env:
+          WSL_UTF8: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           $data = "$env:LOCALAPPDATA\Arduino15"; $core = "$data\packages\Z80Core\hardware\z80"
+          $version = (Select-String '^version=(.*)' platform.txt).Matches[0].Groups[1].Value
+          function Linux($command) { wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository --exec bash -c $command }
           # 前の版の Core と、スケッチブックに入れた前の Core を、新しい Core に置き換える
           function Deploy($book) {
             New-Item -Force "$core\0.0.0\old", "$book\hardware\Z80Core\z80\old" | Out-Null
-            wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository -- make deploy
+            Linux "make deploy"
             $got = (Get-ChildItem $core -Name) -join ' '
-            $want = (Select-String '^version=(.*)' platform.txt).Matches[0].Groups[1].Value
-            if ($got -ne $want -or !(Test-Path "$core\$want\boards.txt")) { throw "wrong Core: $got" }
+            if ($got -ne $version -or !(Test-Path "$core\$version\boards.txt")) { throw "wrong Core: $got" }
+            if (Test-Path "$core\$version\tools\deps") { throw 'the tools for Linux were copied' }
+            $left = (Get-ChildItem "$data\packages\Z80Core\hardware" -Force -Name) -join ' '
+            if ($left -ne 'z80') { throw "folders are left: $left" }
             if (Test-Path "$book\hardware\Z80Core\z80") { throw "the previous Core is left in the sketchbook: $book" }
           }
+          # make tools で取得したツールは、大文字と小文字だけが違う名前のファイルがあるので、Windows のフォルダにコピーすると
+          # 失敗する（前の make deploy の不具合）。その途中で残ったファイルがあっても、make deploy は成功する
+          New-Item -ItemType Directory "$data\packages\Z80Core\hardware\.z80.new\$version" | Out-Null
+          $mounted = Linux "extras/win-arduino-dir.sh data"
+          Linux "cp -R tools '$mounted/packages/Z80Core/hardware/.z80.new/$version/' 2>~/copy.log; grep 'File exists' ~/copy.log"
           # Arduino IDE の設定がないとき
           if ([Environment]::GetFolderPath('MyDocuments') -notlike '*\ドキュメント') { throw 'the Documents folder does not have a Japanese name' }
           Deploy "$env:USERPROFILE\OneDrive\ドキュメント\Arduino"
@@ -165,7 +189,14 @@ jobs:
           wsl -d Ubuntu-24.04 -u tester --exec bash -c "! command -v powershell.exe"
           Deploy $book
           $env:PATH = "$env:RUNNER_TEMP\tools\deps\bin;$env:PATH"
-          node extras/test-ide.js --ide "$env:IDE" --home "$env:USERPROFILE" --book $book --work "$env:RUNNER_TEMP/ide-deploy"
+          node extras/test-ide.js --ide "$env:IDE" --home "$env:USERPROFILE" --book $book --work "$env:RUNNER_TEMP/ide-deploy" `
+            --deploy "wsl -d Ubuntu-24.04 -u tester --cd /home/tester/repository -- make deploy"
+          # IDE で使った後の Core（Windows 用の GDB がある）も、入れ替えて、ビルドできる
+          Deploy $book
+          & $cli compile -b Z80Core:z80:cpm --config-file $config --build-path "$env:RUNNER_TEMP\build" "$book\Debug"
+          foreach ($file in "$env:RUNNER_TEMP\build\Debug.ino.elf", "$core\$version\tools\deps\bin\z80-unknown-elf-gdb.exe") {
+            if (!(Test-Path $file)) { throw "not created: $file" }
+          }
       # IDE と MAME の画面と、IDE のログ（ROM とディスクイメージは入らない）
       - if: always() && steps.cpu.outputs.tested == 'true'
         uses: actions/upload-artifact@v7

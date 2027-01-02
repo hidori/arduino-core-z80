@@ -94,7 +94,7 @@ Homebrew や MSYS2 をインストールする必要はなく、管理者の権�
 - ダウンロードするファイルの一覧は [`tools/tools.txt`](tools/tools.txt) にある。ファイルは SHA-256 で確かめてから使う。
 - インストールのときにダウンロードできなかった場合と、端末以外から Arduino CLI を実行した場合は、最初のビルドのときにダウンロードする。
 - Core を更新しても、ツールの版が同じならダウンロードし直さない。
-- Linux では、`curl` と `unzip` コマンド、OpenGL と libgomp のライブラリが必要（Ubuntu・Debian では `sudo apt install curl unzip libgl1 libegl1 libgomp1`）。
+- Linux では、`curl` と `unzip` コマンド、OpenGL と libgomp のライブラリが必要（Ubuntu・Debian では `sudo apt update && sudo apt install curl unzip libgl1 libegl1 libgomp1`）。
 
 #### 手動で入れた Core がある場合
 
@@ -463,6 +463,7 @@ Arduino IDE は、起動したときに Core を読み込む。IDE を開いた�
 
 - Ubuntu・Debian では、次のコマンドでインストールする（`tar` は最初から入っている）。ほかの Linux では、その OS のパッケージ管理のコマンドで、足りないものをインストールする。
   ```sh
+  sudo apt update
   sudo apt install git make curl unzip
   ```
 - macOS では、`git` と `make` は Xcode の Command Line Tools に入っている（`xcode-select --install` でインストールする）。ほかは最初から入っている。
@@ -506,6 +507,8 @@ make deploy
 ```
 
 Windows の Arduino15 フォルダの `packages/Z80Core/hardware/z80/<版>` にコピーする。スケッチブックの場所には関係なく、デバッグできる。
+前の Core は、フォルダごと置き換える。`platform.local.txt` などの設定は、コピー先ではなく、リポジトリに置く（一緒にコピーする）。
+`make tools` で取得した GDB は Linux 用なので、コピーしない。Windows 用の GDB と ROM は、コピーした後の最初のビルドのときに取得する（ROM は、取得済みなら取得しない）。
 スケッチブックフォルダに、前に `make deploy` でコピーした Core が残っていれば、削除する（`Z80CORE_ARDUINO15_DIR` を指定したときは、削除しない）。
 どちらかのフォルダにリポジトリのクローンがあるときは、何も変えずに、エラーで終わる。
 

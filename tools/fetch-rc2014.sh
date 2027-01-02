@@ -88,7 +88,7 @@ missing=
 command -v curl >/dev/null 2>&1 || missing=" curl"
 check $systrack_sha1 "$systrack" || command -v unzip >/dev/null 2>&1 || missing="$missing unzip"
 [ -z "$missing" ] || {
-	echo "error: command not found:$missing (install with the package manager of your OS, and try again; on Ubuntu and Debian: sudo apt install$missing)" >&2
+	echo "error: command not found:$missing (install with the package manager of your OS, and try again; on Ubuntu and Debian: sudo apt update && sudo apt install$missing)" >&2
 	exit 1
 }
 

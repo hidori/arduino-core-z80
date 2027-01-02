@@ -1134,8 +1134,13 @@ class Tester:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w") as f:
                 f.write("version=1.2\n")
+        # make tools や最初のビルドで取得したものと、取得が途中で止まって残ったもの。どちらも、一度もコピーしない
+        for name in ("deps", "tmp-abcdef"):
+            os.mkdir(os.path.join(source, "tools", name))
+            open(os.path.join(source, "tools", name, "file"), "w").close()
         # Windows のコマンドの代わり。日本語版の Windows と同じく、出力の文字コードは、指定しなければ CP932。
-        # cp は、コピーの間も前の Core があることを確かめる。mv と rm は、MV_FAIL と RM_FAIL の名前のフォルダでは
+        # cp は、コピーの間も前の Core があることを確かめる。取得したツールをコピーすると、失敗する（Windows のフォルダには、
+        # 大文字と小文字だけが違う名前のファイルを置けない）。mv と rm は、MV_FAIL と RM_FAIL の名前のフォルダでは
         # 失敗する（Windows で、使用中のファイルがあるとき）
         home, user = "C:\\Users\\十河 表", os.path.join(drive, "Users", "十河 表")
         # IDE の設定がないときと、あるときの、Arduino15 とスケッチブック
@@ -1152,7 +1157,8 @@ class Tester:
             "wslpath": windows + "path = os.fsencode(sys.argv[2])\nassert path.startswith(b'C:'), path\n"
                        "sys.stdout.buffer.write(os.fsencode(%r) + path[2:].replace(b'\\\\', b'/') + b'\\n')\n" % drive,
             "cp": "#!/bin/sh\n[ ! -e '%s/deploying' ] || [ -e '%s/1.2/boards.txt' ] || { echo 'the Core is missing' >&2; exit 1; }\n"
-                  "exec /bin/cp \"$@\"\n" % (out, core),
+                  "/bin/cp \"$@\" || exit 1\nfor to; do :; done\nfor got in \"${to%%/tools/}\"/tools/deps \"${to%%/tools/}\"/tools/tmp-*; do\n"
+                  "[ ! -e \"$got\" ] || { echo \"cp: $got/file: File exists\" >&2; exit 1; }\ndone\n" % (out, core),
             "mv": "#!/bin/sh\ncase \" $MV_FAIL \" in *\" $(basename \"$1\") \"*) echo 'Permission denied' >&2; exit 1 ;; esac\n"
                   "exec /bin/mv \"$@\"\n",
             "rm": windows + "import subprocess\npaths = [p for p in sys.argv[2:] if os.path.lexists(p)]\n"

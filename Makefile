@@ -5,8 +5,10 @@ VENDOR   := Z80Core
 ARCH     := z80
 VERSION   = $(shell sed -n 's/^version=//p' platform.txt)
 
-# Core のファイルとフォルダ（extras/build-package.py の CORE_FILES と同じ）と、手元の設定
-CORE_FILES := LICENSE README.md boards.txt platform.txt cores libraries tools variants $(wildcard *.local.txt)
+# Core のファイルとフォルダ（extras/build-package.py の CORE_FILES から、tools を除いたもの）と、手元の設定
+CORE_FILES := LICENSE README.md boards.txt platform.txt cores libraries variants $(wildcard *.local.txt)
+# tools/ のファイル。取得したもの（tools/deps と、取得の途中の tools/tmp-*）は除く
+CORE_TOOLS := $(filter-out tools/deps tools/tmp-%,$(wildcard tools/*))
 
 # Windows 側の Arduino15 フォルダ（WSL のパス）。環境変数か .env の Z80CORE_ARDUINO15_DIR で指定する。
 # 未指定なら自動検出する。
@@ -34,7 +36,7 @@ tools:
 test:
 	python3 extras/test-cpm.py $(TESTS)
 
-# CORE_FILES を、Windows 側の Arduino15 の packages/$(VENDOR)/hardware/$(ARCH)/$(VERSION) にコピーする。
+# CORE_FILES と CORE_TOOLS を、Windows 側の Arduino15 の packages/$(VENDOR)/hardware/$(ARCH)/$(VERSION) にコピーする。
 # ここは、ボードマネージャが Core を入れる場所。スケッチブックに入れると、Arduino IDE 2.3.11 の「デバッグの開始」は、
 # IDE の「スケッチブックの場所」の設定を使わないので、その場所によっては Core を見つけられない。
 # 前の Core（ほかの版も）と置き換え、前の make deploy がスケッチブックに入れた Core も消す（同じ版の Core が両方に
@@ -43,7 +45,8 @@ test:
 # . で始まるフォルダを読まない）にコピーしてから、名前を変えて入れ替える。
 # Windows では、使用中のファイルがあるフォルダの名前を変えられない。少し待っても入れ替えられないときは、
 # 前の Core を残して、エラーにする。
-# tools/deps（この環境の OS 用の GDB など）はコピーしない。Windows 用の GDB は、ビルドのときに取得される。
+# tools/deps（この環境の OS 用の GDB など）はコピーしない。大文字と小文字だけが違う名前のファイルがあり、Windows の
+# フォルダにはコピーできない。Windows 用の GDB は、ビルドのときに取得される。
 deploy:
 	@test -n "$(VENDOR)" -a -n "$(ARCH)" -a -n "$(VERSION)" || { echo "error: VENDOR / ARCH / VERSION is empty" >&2; exit 1; }
 	$(if $(Z80CORE_SKETCHBOOK_DIR),@echo "note: Z80CORE_SKETCHBOOK_DIR is not used (the Core goes to the Arduino15 folder instead of the sketchbook). You can remove it from .env or the environment.")
@@ -73,9 +76,9 @@ deploy:
 		exit 1; }; \
 	if gone "$$dest" && ! gone "$$old"; then mv "$$old" "$$dest" || busy; fi; \
 	rm -rf "$$new" "$$old" || { echo "error: cannot delete what the previous copy left: $$new $$old" >&2; busy; }; \
-	mkdir -p "$$new/$(VERSION)"; \
+	mkdir -p "$$new/$(VERSION)/tools"; \
 	cp -R $(CORE_FILES) "$$new/$(VERSION)/"; \
-	rm -rf "$$new/$(VERSION)/tools/deps"; \
+	cp -R $(CORE_TOOLS) "$$new/$(VERSION)/tools/"; \
 	move() { for i in 1 2 3 4; do mv "$$1" "$$2" 2>/dev/null && return; sleep 1; done; mv "$$1" "$$2"; }; \
 	{ gone "$$dest" || move "$$dest" "$$old"; } && move "$$new" "$$dest" || { \
 		if gone "$$dest" && ! gone "$$old"; then move "$$old" "$$dest" || true; fi; \

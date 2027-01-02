@@ -4,9 +4,11 @@
 // 使い方：
 //   node extras/test-ide.js --ide <IDE の実行ファイル> --files <build-package.py の出力> --work <作業フォルダ>
 //   node extras/test-ide.js --ide <IDE の実行ファイル> --home <ユーザーのフォルダ> --book <スケッチブック> --work <作業フォルダ>
+//                           [--deploy <コマンド>]
 //
 // - --files は、ボードマネージャで Core をインストールして、全部の項目を確かめる。--home は、make deploy などで
-//   入れてある Core で、入れ方によって変わる項目（検証と、デバッグの開始・停止）だけを確かめる。
+//   入れてある Core で、入れ方によって変わる項目（検証、書き込み、デバッグの開始・停止）だけを確かめる。
+//   --deploy は、IDE を開いたまま make deploy を実行するコマンド。
 // - Node.js の Playwright（1.63.0 で確認）と Python 3 が要る。
 // - IDE と MAME のウィンドウが開く。Linux で画面がないときは、Xvfb とウィンドウマネージャーを使う。
 // - --files のとき、IDE の設定・スケッチブック・インストール先は、<作業フォルダ> の home/ に作る（手元の設定は変えない）。
@@ -478,6 +480,18 @@ async function installItems(url) {
   });
 }
 
+/** 入っている Core のフォルダ */
+function core() {
+  const cores = path.join(data, 'packages', 'Z80Core', 'hardware', 'z80');
+  return path.join(cores, fs.readdirSync(cores)[0]);
+}
+
+/** 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める。Core のファイルを変えると、
+ * 次の検証か書き込みまで言語サーバーが起動できないので、インストールした後の確認が済んでから変える */
+function setMameOptions() {
+  fs.writeFileSync(path.join(core(), 'boards.local.txt'), `cpm.menu.mamedebug.none.upload.mame_flags=-inipath "${ini}"\n`);
+}
+
 async function sketchItems() {
   await required('open multi_file-1 and select the board', () => openSketch('multi_file-1'));
   await item('verify multi_file-1', verify);
@@ -497,21 +511,18 @@ async function sketchItems() {
   });
   await item('no errors or warnings in the Debug Console', checkConsole);
   await item('MAME ends after Stop', stop);
-  // 「書き込み」の MAME に mame.ini を読ませて、終わる時刻と、画面を保存する場所を決める。Core のファイルを変えると、
-  // 次の検証か書き込みまで言語サーバーが起動できないので、インストールした後の確認が済んでから変える
-  const cores = path.join(data, 'packages', 'Z80Core', 'hardware', 'z80');
-  fs.writeFileSync(path.join(cores, fs.readdirSync(cores)[0], 'boards.local.txt'),
-    `cpm.menu.mamedebug.none.upload.mame_flags=-inipath "${ini}"\n`);
+  setMameOptions();
   await item('upload multi_file-1', () => upload('multi_file-1'));
   await required('open StdLib and select the board', () => openSketch('StdLib'));
   await item('verify StdLib', verify);
   await item('upload StdLib', () => upload('StdLib'));
 }
 
-/** Debug を検証して、デバッグを開始する */
-async function openDebug() {
+/** Debug を検証して、デバッグを開始する。その間に、verified を実行する */
+async function openDebug(verified = async () => { }) {
   await required('open Debug and select the board', () => openSketch('Debug'));
   await item('verify Debug', verify);
+  await verified();
   await item('Start Debugging stops at a breakpoint', async () => {
     await breakpoint(19);
     await clickStart();
@@ -523,10 +534,29 @@ async function openDebug() {
 
 /** 入れてある Core（--home）で、入れ方によって変わる項目 */
 async function installedItems() {
-  await openDebug();
+  await openDebug(async () => {
+    setMameOptions();
+    await item('upload Debug', () => upload('Debug'));
+  });
   await item('no errors or warnings in the Debug Console', checkConsole);
   await item('MAME ends after Stop', stop);
+  if (options.deploy) await item('make deploy while the IDE is open: the Core is replaced, or the previous one is kept', deploy);
   await Promise.race([app.close().catch(() => { }), sleep(15000)]);
+}
+
+/** Core を入れ替えるか、前の Core（setMameOptions のファイルがある）を残したまま、IDE を閉じるように案内して失敗する */
+async function deploy() {
+  let output, replaced = true;
+  try {
+    output = cp.execSync(options.deploy, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000 });
+  } catch (e) {
+    [output, replaced] = [e.stdout + e.stderr, false];
+  }
+  const files = ['boards.txt', 'boards.local.txt'].map(name => fs.existsSync(path.join(core(), name)));
+  if (String(files) !== String([true, !replaced]) || !replaced && !/Close Arduino IDE/.test(output)) {
+    throw new Error(`replaced: ${replaced}, boards.txt and boards.local.txt exist: ${files}\n${output}`);
+  }
+  return output.trim();
 }
 
 async function debugItems() {

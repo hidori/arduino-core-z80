@@ -79,6 +79,11 @@ jobs:
           [ ! -e "$data"/packages/Z80Core/hardware/z80/*/tools/deps ]
           # コピーした Core だけを使う
           ARDUINO_DIRECTORIES_USER="$RUNNER_TEMP/empty" compile
+          # 取得やビルドの後に、ほかの順番で実行しても、成功する
+          make test TESTS=upload/CPM/examples/HelloWorld
+          make deploy Z80CORE_ARDUINO15_DIR="$data"
+          make tools
+          ARDUINO_DIRECTORIES_USER=~/Arduino compile
       - if: runner.os == 'Windows'
         shell: cmd
         run: |
@@ -86,6 +91,12 @@ jobs:
           cd /d "%USERPROFILE%\Documents\Arduino\hardware\Z80Core\z80"
           call tools\fetch-rc2014.bat || exit /b 1
           call tools\fetch-tools.bat gdb || exit /b 1
+          arduino-cli compile -b Z80Core:z80:cpm --build-path "%RUNNER_TEMP%\build" libraries\CPM\examples\HelloWorld || exit /b 1
+          findstr /C:"HELLO, CP/M!" "%RUNNER_TEMP%\build\HelloWorld.ino.com" >nul || exit /b 1
+          python extras\test-cpm.py upload/CPM/examples/HelloWorld || exit /b 1
+          call tools\fetch-rc2014.bat || exit /b 1
+          call tools\fetch-tools.bat gdb || exit /b 1
+          rmdir /s /q "%RUNNER_TEMP%\build"
           arduino-cli compile -b Z80Core:z80:cpm --build-path "%RUNNER_TEMP%\build" libraries\CPM\examples\HelloWorld || exit /b 1
           findstr /C:"HELLO, CP/M!" "%RUNNER_TEMP%\build\HelloWorld.ino.com" >nul || exit /b 1
       # ビルドと MAME・GDB のログ、MAME の画面（ROM とディスクイメージは入れない）
